@@ -8065,11 +8065,16 @@ body:not(.track-view):not(.minimized) #zones > .zone:not(.addnewzone, .placehold
     margin: 0;
     /* 10px at the sides: the controllers need 518px for two 4-knob sections side by side (as
        the factory presets lay them out), which a card leaves only with this padding */
-    padding: 32px 10px 12px;
+    padding: 38px 10px 12px;
     background-color: color-mix(in srgb, var(--slate-bg) 55%, transparent);
     border: 1px solid var(--slate-line);
     border-radius: var(--radius-lg);
   }
+  /* the arp's rows are a menu high (28px) with their controls centred: 4px less above and below,
+     so its first and last controls sit where the other panels' do */
+  &.fold-arp > .arp-settings-block { padding-top: 34px; padding-bottom: 8px; }
+  /* a knob's cell leaves 8px under its arc (and a button bank's under its last button) */
+  &.show-cc > .ccpots { padding-bottom: 4px; }
   .panel-head {
     display: flex;
   }
@@ -8080,13 +8085,7 @@ body:not(.track-view):not(.minimized) #zones > .zone:not(.addnewzone, .placehold
    same gap under every heading, and each panel's main tools right in its heading row (the Tracks
    dock keeps them in its toolbars) */
 body:not(.track-view):not(.minimized) #zones > .zone {
-  &.fold-seq > .seq,
-  &.fold-arp > .arp-settings-block,
-  &.show-cc > .ccpots,
-  &.fold-thru > .thru-panel {
-    padding-top: 38px;
-  }
-  > .seq .seqtools { padding: 0 0 6px; }
+  > .seq .seqtools { padding: 0 0 8px; }
   > .seq .grid { padding: 0; }
   > .arp-settings-block .arp-settings { padding: 4px 0; }
 
@@ -8140,9 +8139,6 @@ body:not(.track-view):not(.minimized) #zones > .zone {
   &.fold-arp:not(.disabled):not(.chords-zone) > .arp-settings-block .arp-settings {
     grid-template-rows: minmax(20px, auto);
   }
-  /* the rows' own 4px above the first: the panel starts 4px higher, so its first row sits where
-     the other panels' do */
-  &.fold-arp > .arp-settings-block { padding-top: 34px; }
   > .thru-panel .programsettings > .program-send { margin-left: 10px; }
   /* Sequencer: Rec and Piano roll */
   > .seq .seqtools > :is(.seq_record_live, .seq-pianoroll) {
@@ -8210,6 +8206,43 @@ body:not(.track-view):not(.minimized) #zones > .zone {
   }
   > .seq .seqtools > .seq-pianoroll { width: 72px; }
   > .seq .seqtools > .seq_record_live { width: 44px; right: 87px; }
+  /* Notes | Drums | Chord hints in the heading, after its name (Nov 22, the user's pick from
+     mocks: the toolbar was full); it says what the sequence is, so the heading's step count goes
+     (the Seq switch and the Steps field say it) and only "off" stays, after the switch */
+  > .seq > .panel-head > .ph-extra { display: none; }
+  > .seq .seqtools > .seq_drum_tracks {
+    position: absolute;
+    top: 7px;
+    left: 86px;
+    box-sizing: border-box;
+    height: 22px;
+    overflow: visible;
+    border-radius: var(--radius);
+    > span {
+      display: inline-flex;
+      align-items: center;
+      padding: 0 8px;
+      font-size: 13px;
+      &:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+      &:last-child { border-radius: 0 var(--radius) var(--radius) 0; }
+    }
+  }
+  &:not(.followed-line):not(.seq-hints) > .seq .seqtools > .seq_drum_tracks > .mode-drums {
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
+  &:not(.show-seq) > .seq .seqtools > .seq_drum_tracks::after {
+    content: 'off';
+    position: absolute;
+    left: 100%;
+    top: 0;
+    bottom: 0;
+    display: flex;
+    align-items: center;
+    margin-left: 8px;
+    color: var(--slate-dim);
+    font-size: var(--fs-sm);
+    pointer-events: none;
+  }
   > .arp-settings-block .arp-head-tools > .arp_transpose:not(.selected) + .arp_transpose_value { display: none; }
   /* words, not icons, in the headings (Nov 21, the user's pick from mocks; the Tracks dock keeps
      its icons): Rec, Piano roll, Edit, Send all, as Transpose and Hold */
