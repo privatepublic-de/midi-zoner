@@ -986,7 +986,7 @@ function drawLane(
     if (seqShown) {
       for (let s = 0; s < seq.length; s++) seq.steps[s]?.notesArray.forEach((n) => take(n.number));
     }
-    zone.loop?.notes.forEach((n) => take(n.n));
+    zone.loop?.notes.forEach((n) => take(n.n + zone.chordsShift));
     zone.playingTake?.notes.forEach((n) => take(n.n));
     if (takeLane) latest?.notes.forEach((n) => take(n.n));
     recording?.forEach((n) => take(n.n));
@@ -1165,6 +1165,8 @@ function drawLane(
     // before it comes in (switched on, or from a take, while running) it starts at its first 1
     const first = elapsedNow < anchor ? anchor : anchor + Math.floor((elapsedNow - anchor) / len) * len;
     asLoop = true;
+    // a chords zone's loop goes out moved by its Oct: drawn as it sounds, as what was sent
+    const shift = zone.chordsShift;
     for (let c = first; c < until; c += len) {
       const cx = Math.round(x(elapsedToSong(c)));
       if (mini) {
@@ -1206,7 +1208,7 @@ function drawLane(
       }
       for (const n of loopTake.notes) {
         if (c + n.t + n.d < elapsedNow) continue;
-        note(elapsedToSong(c + n.t), elapsedToSong(c + n.t + n.d), rowOf(n.n), n.v, loopOff, 1, songRows, n.x);
+        note(elapsedToSong(c + n.t), elapsedToSong(c + n.t + n.d), rowOf(n.n + shift), n.v, loopOff, 1, songRows, n.x);
       }
     }
     asLoop = false;

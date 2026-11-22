@@ -865,7 +865,9 @@ export class Zone {
               requestAnimationFrame(this._renderNotesBound);
               return;
             }
-            key = key + (isArpActive || fromSequencer ? 0 : this.octave * 12);
+            // a chords zone's Oct moves its chords too (chordsShift); a note-off finds the pitch
+            // its note-on went out at (activeNoteSlots), so changing Oct leaves nothing hanging
+            key = key + (isArpActive ? 0 : fromSequencer ? (this.takeLive ? 0 : this.chordsShift) : this.octave * 12);
             if (key >= 0 && key <= 127) {
               if (this.fixedvel && message === MIDI.MESSAGE.NOTE_ON && velo > 0) {
                 velo = this.fixedvel_value || 127;
@@ -2493,6 +2495,14 @@ export class Zone {
   /** Whether takes were recorded into this zone, or one is being now */
   get hasRecorded(): boolean {
     return takeStore.has(this.id);
+  }
+
+  /**
+   * Semitones a chords zone's chords and chord loop are moved by on the way out: its Oct, for a
+   * device that sounds an octave off. The chords are chosen and voiced (and kept) at their pitch
+   */
+  get chordsShift(): number {
+    return this.chords ? this.octave * 12 : 0;
   }
 
   /** Whether what the zone plays by itself is heard: not muted, not silenced by a solo */
