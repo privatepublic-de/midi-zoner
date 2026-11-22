@@ -68,6 +68,8 @@ export interface Chord {
   /** `out`: free harmony (Harmony past FREE_FROM), a chord from outside the key on any root */
   kind: 'dia' | 'sec' | 'bor' | 'mod' | 'out';
   prior: number;
+  /** tones a chord hint wrote beyond the chord's own (semitones from the root: 11 in Cmaj7, 9 in C6): always voiced, named */
+  adds?: number[];
 }
 
 export interface HarmonyOptions {
@@ -131,6 +133,7 @@ export function chordTones(c: Chord): number[] {
 }
 
 export function chordName(c: Chord): string {
+  if (c.adds?.length) return chordLabel(c.root, c.quality, c.adds);
   const r = NAMES[c.root];
   switch (c.quality) {
     case 'maj': return r;
@@ -141,6 +144,39 @@ export function chordName(c: Chord): string {
     case 'sus4': return r + 'sus4';
     case 'sus2': return r + 'sus2';
     case 'q': return r + '4ths'; // stacked fourths
+  }
+}
+
+/** A chord's name with the tones written beyond its type (a chord hint's): Cmaj7, Am7, C6, G9, Bm7b5 */
+export function chordLabel(root: number, q: Quality, adds: number[] = []): string {
+  const r = NAMES[root];
+  const a = new Set(adds);
+  switch (q) {
+    case 'maj':
+      if (a.has(11)) return r + (a.has(2) ? 'maj9' : 'maj7');
+      if (a.has(9)) return r + (a.has(2) ? '6/9' : '6');
+      return r + (a.has(2) ? 'add9' : '');
+    case 'min':
+      if (a.has(10)) return r + (a.has(5) ? 'm11' : a.has(2) ? 'm9' : 'm7');
+      if (a.has(11)) return r + 'm(maj7)';
+      if (a.has(9)) return r + 'm6';
+      return r + (a.has(2) ? 'madd9' : 'm');
+    case '7':
+      if (a.has(9)) return r + '13';
+      if (a.has(2)) return r + '9';
+      if (a.has(1)) return r + '7b9';
+      if (a.has(3)) return r + '7#9';
+      return r + '7';
+    case 'dim':
+      return r + (a.has(10) ? 'm7b5' : a.has(9) ? '°7' : '°');
+    case 'aug':
+      return r + (a.has(10) ? '+7' : a.has(11) ? '+maj7' : '+');
+    case 'sus4':
+      return r + (a.has(10) ? '7sus4' : 'sus4');
+    case 'sus2':
+      return r + 'sus2';
+    case 'q':
+      return r + '4ths';
   }
 }
 
@@ -348,6 +384,8 @@ export function triadOn(key: Key, deg: number): Quality {
 export interface ChordHint {
   root: number;
   quality: Quality | null;
+  /** tones written beyond the chord's own (semitones from the root), always voiced */
+  adds?: number[];
 }
 
 /**
@@ -417,7 +455,9 @@ export function chordOfNotes(notes: number[]): ChordHint | null {
       const rank = over * 10000 + colour * 1000 + order * 10 + ri;
       if (rank < bestRank) {
         bestRank = rank;
-        best = { root, quality: r.q };
+        const own = QUALITY[r.q];
+        const adds = [...rel].filter((i) => !own.includes(i)).sort((x, y) => x - y);
+        best = adds.length ? { root, quality: r.q, adds } : { root, quality: r.q };
       }
     });
   });
@@ -426,7 +466,7 @@ export function chordOfNotes(notes: number[]): ChordHint | null {
 
 /** A hint's name in the lanes: the chord ("Am"), or "on D" for a root only */
 export function hintName(h: ChordHint): string {
-  return h.quality ? chordName({ root: h.root, quality: h.quality, degree: -1, kind: 'dia', prior: 0 }) : `on ${NAMES[h.root]}`;
+  return h.quality ? chordLabel(h.root, h.quality, h.adds) : `on ${NAMES[h.root]}`;
 }
 
 /** Whether a chord is what a hint asks for (its root, and its quality when the hint names one) */
@@ -441,7 +481,12 @@ export function chordForHint(h: ChordHint, key: Key): Chord {
   const own = deg >= 0 ? triadOn(key, deg) : null;
   const quality = h.quality ?? (own && own !== 'aug' ? own : 'maj');
   const dia = deg >= 0 && quality === own;
-  return { root: h.root, quality, degree: dia ? deg : -1, kind: dia ? 'dia' : 'bor', prior: 0 };
+  return withAdds({ root: h.root, quality, degree: dia ? deg : -1, kind: dia ? 'dia' : 'bor', prior: 0 }, h);
+}
+
+/** The chord with the tones a hint wrote beyond it (a copy; the chord itself when there are none) */
+export function withAdds(c: Chord, h: ChordHint | null | undefined): Chord {
+  return h?.adds?.length && fitsHint(c, h) ? { ...c, adds: h.adds } : c;
 }
 
 /**
@@ -765,7 +810,18 @@ export function progress(line: LineNote[], length: number, meter: Meter, o: Harm
       }
     }
   }
-  return { key, analysis, segments: segs, chords: bestPath.map((k) => voc[k]) };
+  // the tones hints (or kept chords) wrote go with their chords; one object per chord and tones,
+  // so spans() still merges a chord held over several beats
+  const memo = new Map<string, Chord>();
+  const chords = bestPath.map((k, i) => {
+    const adds = frozen[i]?.adds ?? (hints[i] && fitsHint(voc[k], hints[i]!.hint) ? hints[i]!.hint.adds : undefined);
+    if (!adds?.length) return voc[k];
+    const id = `${k}|${adds.join(',')}`;
+    let c = memo.get(id);
+    if (!c) memo.set(id, (c = { ...voc[k], adds }));
+    return c;
+  });
+  return { key, analysis, segments: segs, chords };
 }
 
 export const QUALITY_INDEX: Record<Quality, number> = { maj: 0, min: 1, dim: 2, aug: 3, '7': 4, sus4: 5, sus2: 6, q: 7 };
@@ -825,6 +881,11 @@ function voicedTones(c: Chord, key: Key, colour: number, line: number[], h: numb
     add((c.root + 3 * 5) % 12); // a fourth fourth
   }
   void h;
+  // tones a chord hint wrote: always, whatever 7th & 9th says or the line plays
+  for (const i of c.adds ?? []) {
+    const pc = (c.root + i) % 12;
+    if (!base.includes(pc)) base.push(pc);
+  }
   // shells: over a bass zone, a chord with its seventh leaves the root out (and the fifth with a 9th)
   if (shell && base.length >= 4 && base.some((pc) => pc === (c.root + 10) % 12 || pc === (c.root + 11) % 12)) {
     base.splice(base.indexOf(c.root % 12), 1);

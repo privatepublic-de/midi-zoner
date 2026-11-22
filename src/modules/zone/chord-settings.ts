@@ -130,7 +130,9 @@ function chordFrom(x: unknown): Chord | null {
   if (root < 0 || root > 11 || !QUALITIES.includes(o.quality as Chord['quality'])) return null;
   const degree = typeof o.degree === 'number' ? Math.max(-1, Math.min(6, Math.round(o.degree))) : -1;
   const kind = (['dia', 'sec', 'bor', 'mod', 'out'] as const).find((k) => k === o.kind) ?? 'dia';
-  return { root, quality: o.quality as Chord['quality'], degree, kind, prior: 0 };
+  // tones a chord hint wrote (semitones from the root)
+  const adds = Array.isArray(o.adds) ? [...new Set(o.adds.filter((i): i is number => Number.isInteger(i) && i >= 1 && i <= 11))].slice(0, 6).sort((a, b) => a - b) : [];
+  return { root, quality: o.quality as Chord['quality'], degree, kind, prior: 0, ...(adds.length ? { adds } : {}) };
 }
 
 export function chordPlanFrom(x: unknown): ChordPlan | null {

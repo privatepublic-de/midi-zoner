@@ -57,7 +57,8 @@ import {
   hintsPerSegment,
   hintWeights,
   fitsHint,
-  chordForHint
+  chordForHint,
+  withAdds
 } from './harmonize';
 
 /** A note of the line, at song positions; `held`: still down */
@@ -726,8 +727,9 @@ export class LiveChords {
         })
         .sort((a, b) => b.score - a.score);
     };
+    // (a chord fitting the hint takes the tones it wrote along)
     const pick = (list: { chord: Chord; score: number }[]) =>
-      sh?.starts ? (list.find((r) => fitsHint(r.chord, sh.hint))?.chord ?? chordForHint(sh.hint, key)) : lean(list)[0].chord;
+      withAdds(sh?.starts ? (list.find((r) => fitsHint(r.chord, sh.hint))?.chord ?? chordForHint(sh.hint, key)) : lean(list)[0].chord, sh?.hint);
     const vamp = pick(ranked);
     this.vamp = vamp;
     const best = this.waiting ? pick(this.scores(seg, w, o, meter, true, this.chord, extra).sort((a, b) => b.score - a.score)) : vamp;
