@@ -18,8 +18,9 @@ import { takeStore } from '../take-store';
 import { timeline, nowTick, NoteHistory } from '../timeline';
 import { escapeHTML, setRangeValue } from '../domutils';
 import { toast } from './toast';
-import { harmonize, progress, segmentsOf, chordName, keyName, RHYTHMS, RHYTHM_ORDER, DOTTED, POWER_BELOW, FREE_FROM, LineNote, Chord, Key, HarmonyOptions, SegmentHint, HintSpan, chordOfNotes, hintsPerSegment } from '../zone/harmonize';
-import { LiveChords, HeardNote, Follower, Send, heardChords, HEARD_BARS } from '../zone/live-chords';
+import { harmonize, progress, segmentsOf, chordName, keyName, RHYTHMS, RHYTHM_ORDER, DOTTED, POWER_BELOW, FREE_FROM, LineNote, Chord, Key, HarmonyOptions, SegmentHint, HintSpan, chordOfNotes, hintsPerSegment, SUSTAINS } from '../zone/harmonize';
+import { LiveChords, HeardNote, Follower, Send, heardChords, HEARD_BARS, PEDAL } from '../zone/live-chords';
+import { SUSTAIN } from '../zone/gestures';
 import { ChordPart, ChordPlan, ChordSettings, DEFAULT_CHORD_SETTINGS, harmonyOptions, loopSig } from '../zone/chord-settings';
 import MIDI from '../midi';
 import { STYLE_GROUPS, stylesIn, styleById, styleSettings, differsFromStyle } from '../zone/chord-styles';
@@ -200,8 +201,31 @@ let tickMs = 20;
 /** Note-ons waiting a few ms (a strum), by zone and pitch: a note-off sent now cancels them (nothing hangs) */
 const waiting = new Map<string, ReturnType<typeof setTimeout>>();
 
+/** Pedal changes waiting a few ms into their tick, per zone */
+const pedalWaiting = new Map<Zone, Set<ReturnType<typeof setTimeout>>>();
+
 const send: Send = (out, on, n, v, delay = 0) => {
   const zone = out as Zone;
+  if (n === PEDAL) {
+    // the sustain pedal: through the zone's mix (your pedal, its loop's and the Pedal button hold it too).
+    // A change sent now (a release at Stop, chords off, undo) cancels the zone's changes still
+    // waiting, or a press a few ms into its tick would come after the lift and hold the pedal down
+    const ms = delay * tickMs;
+    const pending = pedalWaiting.get(zone) ?? new Set();
+    if (ms < 1) {
+      pending.forEach(clearTimeout);
+      pedalWaiting.delete(zone);
+      zone.gestureMix.chordsPedal(on);
+      return;
+    }
+    const timer = setTimeout(() => {
+      pending.delete(timer);
+      zone.gestureMix.chordsPedal(on);
+    }, ms);
+    pending.add(timer);
+    pedalWaiting.set(zone, pending);
+    return;
+  }
   const key = `${zone.id}:${n}`;
   const now = () => {
     const status = on ? MIDI.MESSAGE.NOTE_ON : MIDI.MESSAGE.NOTE_OFF;
@@ -348,6 +372,8 @@ export function chordsPanic(): void {
   for (const d of deciders.values()) d.forget();
   for (const w of waiting.values()) clearTimeout(w);
   waiting.clear();
+  for (const p of pedalWaiting.values()) p.forEach(clearTimeout);
+  pedalWaiting.clear();
 }
 
 /** Switched on: the line's decider starts fresh (a new key, listening from now) */
@@ -359,11 +385,13 @@ function freshStart(line: Zone): void {
 
 // ------------------------------------------------------------------------------ loops
 
-function loopOf(notes: LineNote[], length: number): Take {
+function loopOf(notes: LineNote[], length: number, pedal?: number[]): Take {
   const take = new Take();
   take.start = 0;
   take.length = length;
   take.notes = notes.map((n) => ({ t: n.t, d: n.d, n: n.n, v: n.v })).sort((a, b) => a.t - b.t);
+  // the chords' sustain pedal: played and drawn as a loop's pedal
+  if (pedal?.length) take.g = { [SUSTAIN]: pedal };
   return take;
 }
 
@@ -409,8 +437,8 @@ function renderLoop(z: Zone, src: { notes: LineNote[]; length: number }, plan: {
     key: plan.key
   };
   const acc = harmonize(src.notes, src.length, hooks.meter(), o);
-  const notes = z.chords!.part === 'bass' ? acc.bass : acc.notes;
-  z.loop = loopOf(notes, src.length);
+  const bass = z.chords!.part === 'bass';
+  z.loop = loopOf(bass ? acc.bass : acc.notes, src.length, bass ? undefined : acc.pedal);
   z.loopOn = true;
   z.loopPlayer.release(true);
   z.looper.anchor = anchor;
@@ -1044,6 +1072,7 @@ function drawBlock(zone: Zone, el: HTMLElement): void {
   const rs = el.querySelector<HTMLSelectElement>('.cb-rhythm-sel');
   if (rs && document.activeElement !== rs) rs.value = String(s.rhythm);
   el.querySelectorAll<HTMLElement>('.cb-strum a').forEach((a) => a.classList.toggle('on', Number(a.dataset.strum) === s.strum));
+  el.querySelectorAll<HTMLElement>('.cb-sustain a').forEach((a) => a.classList.toggle('on', Number(a.dataset.sustain) === s.sustain));
   el.querySelectorAll<HTMLElement>('.cb-flags a').forEach((a) => a.classList.toggle('on', s[a.dataset.flag as 'blues' | 'subs'] === 1));
   el.querySelectorAll<HTMLElement>('.cb-pedal a').forEach((a) => a.classList.toggle('on', Number(a.dataset.pedal) === s.pedal));
   el.querySelectorAll<HTMLElement>('.cb-wait a').forEach((a) => a.classList.toggle('on', Number(a.dataset.wait) === s.wait));
@@ -1146,6 +1175,8 @@ function blockHTML(zone: Zone): string {
       <div class="cb-segs cb-pedal"><a data-pedal="0">Off</a><a data-pedal="1">On</a></div></div>`;
   const strumRow = `<div class="cb-sl" title="Notes of a chord one after another, quickly, as on a guitar: Down plays the low notes first, Up the high ones first (lighter), Down &amp; up downstrokes on the beats and upstrokes between"><span class="label">Strum</span>
       <div class="cb-segs cb-strum">${STRUMS.map((name, i) => `<a data-strum="${i}">${escapeHTML(name)}</a>`).join('')}</div></div>`;
+  const sustainRow = `<div class="cb-sl" title="The sustain pedal (CC 64), worked as a keyboard player in a band does. Chord: down just after a chord comes in, up right before the next. Beats: lifted and pressed again on every beat. Accents: down on the loudest hits, which ring, up on the softer ones. Strong beats: rings over the bar's 1 and its middle (1 and 3 in 4/4), lifted on the other beats. For devices that answer the sustain pedal"><span class="label">Sustain</span>
+      <div class="cb-segs cb-sustain">${SUSTAINS.map((name, i) => `<a data-sustain="${i}">${escapeHTML(name)}</a>`).join('')}</div></div>`;
   // When you rest: the zone choosing the chords decides for the whole line (LiveChords waits once per line)
   const waitRow = leads
     ? `<div class="cb-sl" title="When the zone you play rests for two bars or plays one note over and over: Wait = the chords and bass go on with their last chords, looser and thinner, until you play again; Play on = they keep playing as before. For every chords and bass zone following the same zone"><span class="label">When you rest</span>
@@ -1158,7 +1189,7 @@ function blockHTML(zone: Zone): string {
       ? `<label class="cb-sl" title="${escapeHTML(m.title)}"><span class="label">${m.label}</span><small>${m.left}</small>
       <input type="range" data-k="${m.k}" min="${m.min ?? 0}" max="${m.max ?? 1}" step="${m.step ?? 0.05}" tabindex="-1"><small>${m.right}</small></label>`
       : '';
-  const feel = (part === 'chords' ? strumRow : '') + swingRow + slider(row('accents')) + slider(row('vary')) + waitRow;
+  const feel = (part === 'chords' ? strumRow + sustainRow : '') + swingRow + slider(row('accents')) + slider(row('vary')) + waitRow;
   const chordsGroup =
     slider(row('changes')) + slider(row('harmony')) + slider(row('tensions')) + (part === 'chords' ? bluesRow : pedalRow) + slider(row('unfold')) + slider(row('register'));
   const actions = `<span class="cb-actions">
@@ -1246,7 +1277,7 @@ function applyStyle(zone: Zone, id: string): void {
     `Style: ${style.name}`,
     () => {
       for (const z of targets) {
-        z.chordSet = styleSettings(style, z.chords!.part);
+        z.chordSet = { ...styleSettings(style, z.chords!.part), sustain: z.chordSet.sustain };
         z.swingAmount = style.swing ?? 0;
       }
       const src = line && lineOf(line);
@@ -1533,6 +1564,12 @@ function initBlockEvents(): void {
     if (wt) {
       const i = Number(wt.dataset.wait);
       if (i !== zone.chordSet.wait) setSettings(zone, { wait: i }, `${zone.chords.part === 'bass' ? 'Bass' : 'Chords'}: ${i ? 'Wait' : 'Play on'} when you rest`);
+      return;
+    }
+    const su = t.closest<HTMLElement>('.cb-sustain a');
+    if (su) {
+      const i = Number(su.dataset.sustain);
+      if (i !== zone.chordSet.sustain) setSettings(zone, { sustain: i }, `Chords: Sustain ${SUSTAINS[i]}`);
       return;
     }
     const st = t.closest<HTMLElement>('.cb-strum a');

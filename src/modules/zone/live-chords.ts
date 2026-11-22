@@ -58,7 +58,9 @@ import {
   hintWeights,
   fitsHint,
   chordForHint,
-  withAdds
+  withAdds,
+  spanPedal,
+  PedalChange
 } from './harmonize';
 
 /** A note of the line, at song positions; `held`: still down */
@@ -78,7 +80,10 @@ export interface Follower {
   out: unknown;
 }
 
-/** A note on or off, through the follower's `out`; `delay`: ticks into this tick (a strum's later notes), 0 = now */
+/** `n` of a Send for the sustain pedal (`on` = down) */
+export const PEDAL = -1;
+
+/** A note on or off, through the follower's `out`; `delay`: ticks into this tick (a strum's later notes), 0 = now; `n` = PEDAL: the sustain pedal */
 export type Send = (out: unknown, on: boolean, n: number, v: number, delay?: number) => void;
 
 interface Event {
@@ -98,8 +103,10 @@ interface Voice {
   lastBass: number | null;
   /** pitch → token of its note-on */
   sounding: Map<number, number>;
-  /** the span playing: its notes' tokens */
+  /** the span playing: its notes' (and pedal changes') tokens */
   spanTokens: Set<number>;
+  /** the sustain pedal is down */
+  pedal: boolean;
 }
 
 const WINDOW_BARS = 8;
@@ -276,6 +283,7 @@ export class LiveChords {
     const v = this.voices.get(id);
     if (!v) return;
     for (const [n] of v.sounding) send(v.out, false, n, 0);
+    if (v.pedal) send(v.out, false, PEDAL, 0);
     this.queue = this.queue.filter((e) => e.f !== id);
     this.voices.delete(id);
   }
@@ -794,7 +802,7 @@ export class LiveChords {
   ): void {
     let v = this.voices.get(f.id);
     if (!v) {
-      v = { out: f.out, voicing: null, lastBass: null, sounding: new Map(), spanTokens: new Set() };
+      v = { out: f.out, voicing: null, lastBass: null, sounding: new Map(), spanTokens: new Set(), pedal: false };
       this.voices.set(f.id, v);
     }
     const bar = segs[0].bar;
@@ -822,14 +830,20 @@ export class LiveChords {
     if (w && !as.o) notes = this.thinned(f, notes, span, segs, bar, meter, style, o.seed);
     if (!notes.length) return;
     const first = Math.min(...notes.map((n) => n.t));
+    // the sustain pedal as worked over these notes; switched off (or nothing to pedal): it lifts
+    let pedal = f.part === 'chords' ? spanPedal(notes, span, o.sustain ?? 0, meter) : [];
+    if (!pedal.length && v.pedal) pedal = [{ t: first - 0.5, down: false }];
     if (continuing && style === 0 && f.part === 'chords') {
       // a held chord going on into the next bar: its notes keep sounding, held to the new end
       const keep = new Set(notes.filter((n) => n.t === first && v!.sounding.has(n.n)).map((n) => n.n));
       this.queue = this.queue.filter((e) => !(e.f === f.id && v!.spanTokens.has(e.token) && !e.on && keep.has(e.n)));
+      // and the pedal stays down over the bar line: the old span's lift goes, the new one's comes later
+      this.queue = this.queue.filter((e) => !(e.f === f.id && e.n === PEDAL && e.at >= first - 1));
       for (const n of notes) {
         if (n.t === first && keep.has(n.n)) this.queue.push({ at: n.t + n.d, on: false, n: n.n, v: 0, f: f.id, token: v.sounding.get(n.n)! });
         else this.schedule(f.id, v, n);
       }
+      for (const c of pedal) if (c.t >= first + 0.5) this.schedulePedal(f.id, v, c);
       return;
     }
     // the chord before stops where this one comes in: its notes still queued from the change on go
@@ -838,9 +852,10 @@ export class LiveChords {
     this.queue = this.queue.filter((e) => !(e.f === f.id && v!.spanTokens.has(e.token) && e.at >= cut));
     for (const [n, token] of v.sounding) if (v.spanTokens.has(token)) this.queue.push({ at: first, on: false, n, v: 0, f: f.id, token });
     // its notes still to come before then (a strum's later voices, a push) end there too, or they'd hang
-    for (const e of [...this.queue]) if (e.on && e.f === f.id && v.spanTokens.has(e.token)) this.queue.push({ at: Math.max(first, e.at + 1), on: false, n: e.n, v: 0, f: f.id, token: e.token });
+    for (const e of [...this.queue]) if (e.on && e.n !== PEDAL && e.f === f.id && v.spanTokens.has(e.token)) this.queue.push({ at: Math.max(first, e.at + 1), on: false, n: e.n, v: 0, f: f.id, token: e.token });
     v.spanTokens.clear();
     for (const n of notes) this.schedule(f.id, v, n);
+    for (const c of pedal) this.schedulePedal(f.id, v, c);
   }
 
   /**
@@ -909,6 +924,12 @@ export class LiveChords {
     this.queue.push({ at: n.t + n.d, on: false, n: n.n, v: 0, f, token });
   }
 
+  private schedulePedal(f: string, v: Voice, c: PedalChange): void {
+    const token = ++this.token;
+    v.spanTokens.add(token);
+    this.queue.push({ at: c.t, on: c.down, n: PEDAL, v: c.down ? 127 : 0, f, token });
+  }
+
   /** Events due within this tick, each sent with its delay into it (strums): note-offs before note-ons at the same time */
   private fire(pos: number, send: Send): void {
     const due = this.queue.filter((e) => e.at < pos + 1 - 1e-6).sort((a, b) => a.at - b.at || Number(a.on) - Number(b.on));
@@ -919,7 +940,10 @@ export class LiveChords {
       const v = this.voices.get(e.f);
       if (!v) continue;
       const delay = Math.max(0, e.at - pos);
-      if (e.on) {
+      if (e.n === PEDAL) {
+        if (v.pedal !== e.on) send(v.out, e.on, PEDAL, e.v, delay);
+        v.pedal = e.on;
+      } else if (e.on) {
         if (v.sounding.has(e.n)) send(v.out, false, e.n, 0, delay);
         send(v.out, true, e.n, e.v, delay);
         v.sounding.set(e.n, e.token);

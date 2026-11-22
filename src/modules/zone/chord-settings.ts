@@ -31,6 +31,7 @@ export interface ChordSettings {
   sync: number; // bass syncopation: 0 straight … 1 wild
   bark: number; // chord dynamics: 0 even … 1 barking
   strum: number; // 0 off, 1 down, 2 up, 3 down & up
+  sustain: number; // chords: the sustain pedal, 0 off, 1 chord, 2 beats, 3 accents, 4 strong beats (SUSTAINS)
   blues: number; // 1: the key's I, IV and V are dominant sevenths
   subs: number; // chords, 1: jazz substitutes (tritone substitutes, related ii chords)
   pedal: number; // bass, 1: the key's tonic held under the chords (a pedal point)
@@ -55,6 +56,7 @@ export const DEFAULT_CHORD_SETTINGS: ChordSettings = {
   sync: 0,
   bark: 0,
   strum: 0,
+  sustain: 0,
   blues: 0,
   subs: 0,
   pedal: 0,
@@ -95,6 +97,7 @@ export function chordSettingsFrom(x: unknown): ChordSettings {
     sync: clamp01(o.sync, d.sync),
     bark: clamp01(o.bark, d.bark),
     strum: typeof o.strum === 'number' && [0, 1, 2, 3].includes(o.strum) ? o.strum : 0,
+    sustain: typeof o.sustain === 'number' && [0, 1, 2, 3, 4].includes(o.sustain) ? o.sustain : 0,
     blues: o.blues === 1 ? 1 : 0,
     subs: o.subs === 1 ? 1 : 0,
     pedal: o.pedal === 1 ? 1 : 0,
@@ -177,6 +180,7 @@ export function harmonyOptions(s: ChordSettings): HarmonyOptions {
     syncopation: s.sync,
     dynamics: s.bark,
     strum: s.strum,
+    sustain: s.sustain,
     blues: s.blues === 1,
     subs: s.subs === 1,
     pedal: s.pedal === 1,

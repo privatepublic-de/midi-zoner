@@ -2676,7 +2676,10 @@ export class Zone {
     this.paramLocks.stop(this.sequence.lockedAddresses());
     // the loop's pedal and wheels rest (a moment later: undo hands them to the new zone first)
     if (this.gestureRestTimer !== null) clearTimeout(this.gestureRestTimer);
-    this.gestureRestTimer = setTimeout(() => this.gestureMix.loopEnded(), 0);
+    this.gestureRestTimer = setTimeout(() => {
+      this.gestureMix.loopEnded();
+      this.gestureMix.chordsPedal(false);
+    }, 0);
   }
 
   panic(): void {

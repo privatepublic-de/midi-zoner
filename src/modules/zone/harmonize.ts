@@ -112,6 +112,8 @@ export interface HarmonyOptions {
   subs?: boolean;
   /** bass: a pedal point, the key's tonic held under the chords (pedalHolds()) */
   pedal?: boolean;
+  /** chords: the sustain pedal (CC 64), 0 off, 1 per chord, 2 on the beats, 3 on the loud hits, 4 on the strong beats (spanPedal()) */
+  sustain?: number;
   /** live: false = the combo doesn't wait while the line rests (no vamp loosened and thinned) */
   wait?: boolean;
   /** live: chords kept, per segment (null: free to choose) */
@@ -855,6 +857,8 @@ export function chart(p: Progression): string {
 export interface Accompaniment {
   progression: Progression;
   notes: LineNote[]; // chords
+  /** the chords' sustain pedal as a gesture series (zone/gestures.ts, `c64`: [t, value, …]), when it pedals */
+  pedal?: number[];
   bass: LineNote[]; // roots, for a second zone
   rhythm: string; // the rhythm's name
 }
@@ -1085,6 +1089,13 @@ function swungNote(n: LineNote, swing: number): LineNote {
 }
 
 /** The hits of one chord span, by rhythm style */
+/** Where a bar's strong beats are (ticks into it): its 1 and its middle (1 and 3 in 4/4, 1 and 4 in 6/8 and 5/4; 3/4 and 7/8 only the 1) */
+function strongOffsets(meter: Meter): number[] {
+  const offs = beatOffsets(meter);
+  const mid = offs.length % 2 === 0 ? offs.length / 2 : offs.length >= 5 ? Math.ceil(offs.length / 2) : -1;
+  return [0, ...(mid > 0 ? [offs[mid]] : [])];
+}
+
 export function hitsOf(style: number, span: { t: number; end: number }, meter: Meter, segs: Segment[], seed = 0): Hit[] {
   const len = span.end - span.t;
   const beats = segs.filter((s) => s.t >= span.t && s.t < span.end);
@@ -1109,9 +1120,7 @@ export function hitsOf(style: number, span: { t: number; end: number }, meter: M
       // Strong beats: the bar's 1 and its middle (1 and 3 in 4/4, 1 and 4 in 6/8 and 5/4; 3/4 only
       // the 1), each up to the next; a chord coming in between them is struck where it comes in
       const bar = barTicks(meter);
-      const offs = beatOffsets(meter);
-      const mid = offs.length % 2 === 0 ? offs.length / 2 : offs.length >= 5 ? Math.ceil(offs.length / 2) : -1;
-      const strong = [0, ...(mid > 0 ? [offs[mid]] : [])];
+      const strong = strongOffsets(meter);
       const at: number[] = [];
       for (let b = Math.floor(span.t / bar); b * bar < span.end; b++) for (const o of strong) if (b * bar + o >= span.t - 0.5 && b * bar + o < span.end - 0.5) at.push(b * bar + o - span.t);
       if (!at.length || at[0] > 0.5) at.unshift(0);
@@ -1808,5 +1817,120 @@ export function harmonize(line: LineNote[], length: number, meter: Meter, o: Har
   }
   sp.forEach((s, i) => notes.push(...spanNotes(s.chord, voiced[i], s, p.segments, style, o, meter, length)));
   notes.sort((a, b) => a.t - b.t || a.n - b.n);
-  return { progression: p, notes, bass: tidyBass(bass, length), rhythm: RHYTHMS[style] };
+  // the pedal from each chord's notes as they come (a push before its span unwrapped), each chord's
+  // changes up to where the next chord's begin
+  let pedal: number[] | undefined;
+  if (o.sustain && sp.length) {
+    const per = sp.map((s, i) => spanPedal(spanNotes(s.chord, voiced[i], s, p.segments, style, o, meter, 0), s, o.sustain!, meter));
+    const changes: PedalChange[] = [];
+    per.forEach((cs, i) => {
+      const next = i + 1 < per.length ? per[i + 1] : per[0].map((c) => ({ ...c, t: c.t + length }));
+      const until = next.length ? next[0].t : Infinity;
+      changes.push(...cs.filter((c) => c.t < until));
+    });
+    pedal = pedalSeries(changes, length);
+  }
+  return { progression: p, notes, bass: tidyBass(bass, length), rhythm: RHYTHMS[style], ...(pedal ? { pedal } : {}) };
+}
+
+// ---------------------------------------------------------------- the sustain pedal
+
+/** The Sustain choices (HarmonyOptions.sustain) */
+export const SUSTAINS = ['Off', 'Chord', 'Beats', 'Accents', 'Strong beats'];
+
+/** A change of the sustain pedal (positions as the notes') */
+export interface PedalChange {
+  t: number;
+  down: boolean;
+}
+
+/** Lifted this long before a change (ticks): the dampers fall before the new notes */
+const PEDAL_LIFT = 0.5;
+/** Pressed again this long after it: the new notes are down, the old ones damped (syncopated pedalling) */
+const PEDAL_PRESS = 1;
+/** Note starts closer than this to a hit's first belong to it (a strum's or a roll's later voices) */
+const HIT_SPREAD = 5;
+
+/**
+ * The sustain pedal over a chord span, worked as a keyboard player in a band does, from the notes
+ * the span plays (a push before `span.t` included): changes in time order, lifted again before
+ * `span.end`. 1 Chord: down just after the chord comes in, up right before the next. 2 Beats:
+ * lifted and pressed again on every beat. 3 Accents: down on the loudest hits (and a bar's 1),
+ * which ring up to the next hit; the softer hits stay short. 4 Strong beats: down on the bar's 1
+ * and its middle, lifted on the other beats (dry backbeats in 4/4)
+ */
+export function spanPedal(notes: LineNote[], span: { t: number; end: number }, mode: number, meter: Meter): PedalChange[] {
+  if (!mode || !notes.length) return [];
+  const out: PedalChange[] = [];
+  const repedal = (b: number) => out.push({ t: b - PEDAL_LIFT, down: false }, { t: b + PEDAL_PRESS, down: true });
+  const lift = (b: number) => out.push({ t: b - PEDAL_LIFT, down: false });
+  const first = Math.min(...notes.map((n) => n.t));
+  const bar = barTicks(meter);
+  const inBar = (t: number) => ((t % bar) + bar) % bar;
+  if (mode === 1) repedal(first);
+  else if (mode === 3) {
+    // the hits: note starts grouped, each as loud as its loudest note
+    const hits: { t: number; v: number; size: number }[] = [];
+    for (const n of [...notes].sort((a, b) => a.t - b.t)) {
+      const h = hits[hits.length - 1];
+      if (h && n.t - h.t < HIT_SPREAD) {
+        h.v = Math.max(h.v, n.v);
+        h.size++;
+      } else hits.push({ t: n.t, v: n.v, size: 1 });
+    }
+    // a tension tone coming in on its own isn't a hit (it would lift under the chord), unless
+    // the chord is played a tone at a time (Broken)
+    const chordal = hits.filter((h) => h.size >= 2).length * 2 >= hits.length;
+    const real = chordal ? hits.filter((h) => h.size >= 2 || h === hits[0]) : hits;
+    const loudest = Math.max(...real.map((h) => h.v));
+    for (const h of real) {
+      const one = inBar(h.t) < 0.5 || bar - inBar(h.t) < 0.5;
+      if (h.v >= loudest - 6 || one) repedal(h.t);
+      else lift(h.t);
+    }
+  } else {
+    // on the beats (2) or only the strong ones (4); the chord's first hit counts as its first beat
+    const strong = strongOffsets(meter);
+    const isStrong = (t: number) => strong.some((o) => Math.abs(inBar(t) - o) < 0.5);
+    const offs = beatOffsets(meter);
+    if (mode === 2 || isStrong(span.t)) repedal(first);
+    else lift(first);
+    for (let b = Math.floor(span.t / bar); b * bar < span.end; b++) {
+      for (const o of offs) {
+        const t = b * bar + o;
+        if (t < Math.max(span.t, first) + PPQ / 4 || t > span.end - PPQ / 4) continue;
+        if (mode === 2 || isStrong(t)) repedal(t);
+        else lift(t);
+      }
+    }
+  }
+  lift(span.end);
+  return out;
+}
+
+/**
+ * A loop's pedal changes (in time order, positions before 0 or past its end wrapping round) as a
+ * gesture series: [0, value at its 1, t, value, …]; a change just before the end (EARLY) belongs to
+ * the next round's 1, as the loop player has it
+ */
+export function pedalSeries(changes: PedalChange[], length: number): number[] {
+  if (!changes.length) return [];
+  const at = changes
+    .map((c, i) => {
+      let t = ((c.t % length) + length) % length;
+      if (t > length - EARLY) t -= length;
+      return { t, v: c.down ? 127 : 0, i };
+    })
+    .sort((a, b) => a.t - b.t || a.i - b.i);
+  // at the 1: what the last change before it left (going round: the last of all)
+  const before = at.filter((c) => c.t <= 0);
+  const start = (before.length ? before[before.length - 1] : at[at.length - 1]).v;
+  const series = [0, start];
+  let last = start;
+  for (const c of at) {
+    if (c.t <= 0 || c.v === last) continue;
+    series.push(Math.round(c.t * 8) / 8, c.v);
+    last = c.v;
+  }
+  return series;
 }

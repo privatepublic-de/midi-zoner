@@ -186,6 +186,7 @@ export function differsFromStyle(s: ChordSettings, part: ChordPart): boolean {
   if (!style) return false;
   const want = styleSettings(style, part);
   return (Object.keys(want) as (keyof ChordSettings)[]).some(
-    (k) => k !== 'seed' && k !== 'style' && Math.abs((want[k] as number) - (s[k] as number)) > 0.001
+    // Sustain is the player's habit, kept through a style (applyStyle())
+    (k) => k !== 'seed' && k !== 'style' && k !== 'sustain' && Math.abs((want[k] as number) - (s[k] as number)) > 0.001
   );
 }
