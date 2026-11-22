@@ -596,11 +596,11 @@ export class LiveChords {
     return w;
   }
 
-  private scores(seg: Segment, w: number[], o: HarmonyOptions, meter: Meter, waiting = false, prev = this.chord): { chord: Chord; score: number }[] {
+  private scores(seg: Segment, w: number[], o: HarmonyOptions, meter: Meter, waiting = false, prev = this.chord, extra: Chord[] = []): { chord: Chord; score: number }[] {
     const key = this.key!;
     const h = Math.max(0, Math.min(1, o.harmony));
     const len = (seg.end - seg.t) / PPQ;
-    return vocabulary(key, h, !!o.blues, !!o.subs).map((c) => {
+    return [...vocabulary(key, h, !!o.blues, !!o.subs), ...extra].map((c) => {
       const calm = calmOf(o);
       let x = liveFit(w, c, key) + 0.25 * c.prior * len;
       if (prev) {
@@ -701,11 +701,15 @@ export class LiveChords {
     const w = coming ? this.weights(seg, seg.t + LISTEN, heard, meter, true, until) : this.weights(seg, now, heard, meter, false);
     // waiting: the vamp goes on from its own last chord and is what's logged (the form, a loop kept
     // from it); what's played may stray from it
-    const ranked = this.scores(seg, w, o, meter, false, this.waiting && waited ? this.vamp : this.chord).sort((a, b) => b.score - a.score);
+    // a hinted chord the key's choices lack (Bm, E or Esus4 in A minor) is scored too, so the beats
+    // after the one it comes in on can stay on it
+    const hintNow = this.hintAt(seg);
+    const extra = hintNow && !vocabulary(this.key, Math.max(0, Math.min(1, o.harmony)), !!o.blues, !!o.subs).some((c) => fitsHint(c, hintNow.hint)) ? [chordForHint(hintNow.hint, this.key)] : [];
+    const ranked = this.scores(seg, w, o, meter, false, this.waiting && waited ? this.vamp : this.chord, extra).sort((a, b) => b.score - a.score);
     // a hint coming in on this beat: the best chord that fits it (its own when none of the key's
     // choices does); further on in a hint its chords are liked, and on the beat before the next
     // one chords leading into it, so passing and approach chords come in as Chord changes allows
-    const sh = this.hintAt(seg);
+    const sh = hintNow;
     const key = this.key;
     const len = (seg.end - seg.t) / PPQ;
     const nextHint = this.hintAt({ t: seg.end, end: seg.end + (seg.end - seg.t) });
@@ -726,7 +730,7 @@ export class LiveChords {
       sh?.starts ? (list.find((r) => fitsHint(r.chord, sh.hint))?.chord ?? chordForHint(sh.hint, key)) : lean(list)[0].chord;
     const vamp = pick(ranked);
     this.vamp = vamp;
-    const best = this.waiting ? pick(this.scores(seg, w, o, meter, true).sort((a, b) => b.score - a.score)) : vamp;
+    const best = this.waiting ? pick(this.scores(seg, w, o, meter, true, this.chord, extra).sort((a, b) => b.score - a.score)) : vamp;
     const prev = this.chord;
     const same = prev && prev.root === best.root && prev.quality === best.quality;
     this.log.set(seg.t, this.waiting ? vamp : same ? prev! : best);
@@ -826,8 +830,10 @@ export class LiveChords {
       }
       return;
     }
-    // the chord before stops where this one comes in
-    this.queue = this.queue.filter((e) => !(e.f === f.id && v!.spanTokens.has(e.token) && e.at >= first));
+    // the chord before stops where this one comes in: its notes still queued from the change on go
+    // (a figure's note on the beat would sound for a moment before a rolled or loosened first note cut it)
+    const cut = Math.min(first, Math.max(span.t, now));
+    this.queue = this.queue.filter((e) => !(e.f === f.id && v!.spanTokens.has(e.token) && e.at >= cut));
     for (const [n, token] of v.sounding) if (v.spanTokens.has(token)) this.queue.push({ at: first, on: false, n, v: 0, f: f.id, token });
     // its notes still to come before then (a strum's later voices, a push) end there too, or they'd hang
     for (const e of [...this.queue]) if (e.on && e.f === f.id && v.spanTokens.has(e.token)) this.queue.push({ at: Math.max(first, e.at + 1), on: false, n: e.n, v: 0, f: f.id, token: e.token });
