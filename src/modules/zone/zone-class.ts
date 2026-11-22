@@ -474,6 +474,7 @@ export class Zone {
     seq._length = (sd as any).length ?? 16;
     seq.isDrumSequence = (sd as any).isDrumSequence ?? false;
     seq.drumLanes = (sd as any).drumLanes ?? 4;
+    seq.chordHints = (sd as any).hints === true;
     // a chords zone's sequencer stays off (its switch comes back with the role's end)
     seq.active = !this.chords && ((sd as any).active ?? false);
     // map() keeps the holes of the sparse lane array

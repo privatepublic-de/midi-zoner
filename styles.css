@@ -4398,8 +4398,13 @@ input[type='range'] {
 .seq_drum_tracks span + span {
   border-left: 1px solid var(--slate-line);
 }
-.zone:not(.drumSequencer) .seq_drum_tracks .mode-notes,
-.drumSequencer .seq_drum_tracks .mode-drums {
+/* Chord hints: only on a zone chords or bass zones follow, or one that has them on */
+.zone:not(.followed-line):not(.seq-hints) .seq_drum_tracks .mode-hints {
+  display: none;
+}
+.zone:not(.drumSequencer):not(.seq-hints) .seq_drum_tracks .mode-notes,
+.drumSequencer .seq_drum_tracks .mode-drums,
+.zone.seq-hints:not(.drumSequencer) .seq_drum_tracks .mode-hints {
   background-color: var(--on);
   color: var(--on-text);
 }

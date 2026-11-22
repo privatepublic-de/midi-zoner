@@ -23,7 +23,7 @@ import {
 } from './actions';
 import { closeCCEditor, initCCEditor, isCCEditorOpen, refreshCCEditor } from './cc-editor';
 import { initPianoRoll } from './piano-roll';
-import { initChords, chordsTick, chordsTransport, chordsPause, chordsPanic, chordsLineLoopChanged, chordsMenu, renderChordBlock, keepChords, alignToLine, updateChordChips, updateFollowRows, playChords, refreshChordsSheet } from './chords';
+import { followersOf, initChords, chordsTick, chordsTransport, chordsPause, chordsPanic, chordsLineLoopChanged, chordsMenu, renderChordBlock, keepChords, alignToLine, updateChordChips, updateFollowRows, playChords, refreshChordsSheet } from './chords';
 import { initTrackView, isTrackView, setTrackView, followTrack, updateLoopChips, invalidateTrackView, beginTakeLoops } from './track-view';
 import { takeStore } from '../take-store';
 import { initMidiImport } from './midi-import';
@@ -1492,7 +1492,11 @@ function updateValuesForZone(index: number): void {
     const setText = (el: Element | null, text: string): void => {
       if (el && el.textContent !== text) el.textContent = text;
     };
-    const seqText = sequence.isDrumSequence ? `${sequence.length} steps · ${sequence.drumLanes} lanes` : `${sequence.length} steps`;
+    const hints = sequence.chordHints && !sequence.isDrumSequence;
+    const seqText = sequence.isDrumSequence ? `${sequence.length} steps · ${sequence.drumLanes} lanes` : hints ? `${sequence.length} steps · hints` : `${sequence.length} steps`;
+    // Chord hints: offered on a zone others follow (or one that has them on)
+    DOM.switchClass(zoneElement, hints, 'seq-hints');
+    DOM.switchClass(zoneElement, !zone.chords && followersOf(zone).length > 0, 'followed-line');
     setText(zoneElement.querySelector('.channels > .showseq .sw-extra'), seqText);
     setText(zoneElement.querySelector('.seq > .panel-head .ph-extra'), sequence.active ? seqText : seqText + ' · off');
     const dirs = zoneElement.querySelector<HTMLSelectElement>('select.arp_direction');

@@ -50,6 +50,9 @@ const ACTION_LABEL_OVERRIDES: Record<string, string | OverrideFn> = {
     `Copy Arrangement ${ARRANGEMENT_LETTERS[parseInt(p1)] ?? ''} → ${ARRANGEMENT_LETTERS[parseInt(p2)] ?? ''} (All Zones)`,
 
   seq_clear_all: 'Clear Sequence',
+  seq_mode_notes: 'Note Sequence',
+  seq_mode_drums: 'Drum Sequence',
+  seq_mode_hints: 'Chord Hints',
   seq_clear_selected_step: 'Clear Step(s)',
   seq_clear_step: 'Clear Step',
   seq_clear_locks: 'Clear Parameter Locks',

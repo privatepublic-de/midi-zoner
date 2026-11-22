@@ -18,7 +18,7 @@ import { takeStore } from '../take-store';
 import { timeline, nowTick, NoteHistory } from '../timeline';
 import { escapeHTML, setRangeValue } from '../domutils';
 import { toast } from './toast';
-import { harmonize, progress, segmentsOf, chordName, keyName, RHYTHMS, RHYTHM_ORDER, DOTTED, POWER_BELOW, FREE_FROM, LineNote, Chord, Key, HarmonyOptions } from '../zone/harmonize';
+import { harmonize, progress, segmentsOf, chordName, keyName, RHYTHMS, RHYTHM_ORDER, DOTTED, POWER_BELOW, FREE_FROM, LineNote, Chord, Key, HarmonyOptions, SegmentHint, HintSpan, chordOfNotes, hintsPerSegment } from '../zone/harmonize';
 import { LiveChords, HeardNote, Follower, Send, heardChords, HEARD_BARS } from '../zone/live-chords';
 import { ChordPart, ChordPlan, ChordSettings, DEFAULT_CHORD_SETTINGS, harmonyOptions, loopSig } from '../zone/chord-settings';
 import MIDI from '../midi';
@@ -43,7 +43,7 @@ export function lineZoneOf(zone: Zone): Zone | null {
 }
 
 /** The chords and bass zones following `line`: chords first (their settings choose the chords) */
-function followersOf(line: Zone): Zone[] {
+export function followersOf(line: Zone): Zone[] {
   const zs = hooks.zones();
   return zs
     .filter((z) => z.chords && z.chords.follows === line.id && z !== line)
@@ -67,13 +67,79 @@ function defaultLine(zone: Zone): string {
   return pick?.id ?? '';
 }
 
-/** The zone's line: its loop, else its melodic sequence, else its shown take */
-function lineOf(zone: Zone): { notes: LineNote[]; length: number; anchor: number } | null {
+/** Whether the zone's sequence hints chords (Chord hints on and Seq on): then it isn't part of the line */
+export function hintsChords(zone: Zone): boolean {
+  const seq = zone.sequence;
+  return seq.chordHints && !seq.isDrumSequence;
+}
+
+/**
+ * The chords the line zone's sequence hints over a loop of `length` whose bar 1 lies on song tick
+ * `anchor`, per beat: its steps where they play in the song (step 1 on the arrangement's bar 1,
+ * round and round, as playback runs them), so a loop gets the hints heard while it was played.
+ * Conditions and chance aren't decided ahead here: every step with notes counts. Undefined without hints
+ */
+function loopHints(zone: Zone, length: number, anchor: number, meter: Meter): (SegmentHint | null)[] | undefined {
+  const seq = zone.sequence;
+  if (!hintsChords(zone) || !seq.active || seq.length < 1) return undefined;
+  const ticks = seq.ticks;
+  const len = seq.length;
+  const spans: HintSpan[] = [];
+  // from a cycle before the loop's start (a long step reaching into it)
+  for (let k = Math.floor(anchor / ticks) - len; k * ticks < anchor + length; k++) {
+    const st = seq.steps[((k % len) + len) % len];
+    const hint = st && chordOfNotes(st.notesArray.map((n) => n.number));
+    if (!hint) continue;
+    const t = k * ticks - anchor;
+    const end = Math.min(length, t + Math.max(1, st!.length) * ticks);
+    if (end > 0) spans.push({ t: Math.max(0, t), end, hint });
+  }
+  if (!spans.length) return undefined;
+  return hintsPerSegment(segmentsOf(length, meter), spans);
+}
+
+/**
+ * The chords the line zone's sequence hints around run tick `pos`, at song positions: the hint steps
+ * played lately and the ones coming within two bars and a beat (as playback will decide them;
+ * the key is found from them before they play)
+ */
+function liveHints(line: Zone, pos: number, meter: Meter): HintSpan[] {
+  const seq = line.sequence;
+  if (!hintsChords(line) || !seq.active || seq.length < 1) return [];
+  const off = timeline.sectionStart;
+  const out: HintSpan[] = [];
+  for (const h of seq.hintLog) {
+    const hint = chordOfNotes(h.notes);
+    if (hint && h.end > pos) out.push({ t: h.at - off, end: h.end - off, hint });
+  }
+  const ticks = seq.ticks;
+  const until = pos + 2 * barTicks(meter) + PPQ;
+  // the next step starts on the next step boundary (this tick's own: the zones play it after the chords)
+  let at = Math.ceil(pos / ticks) * ticks;
+  for (const { step, plays } of seq.upcoming()) {
+    if (at >= until) break;
+    const st = seq.steps[step];
+    const hint = plays && st ? chordOfNotes(st.notesArray.map((n) => n.number)) : null;
+    if (hint) out.push({ t: at - off, end: at + Math.max(1, st!.length) * ticks - off, hint });
+    at += ticks;
+  }
+  return out;
+}
+
+/** The zone's line: its loop, else its melodic sequence (not when it hints chords), else its shown take; `hints`: the chords its sequence hints, per beat */
+function lineOf(zone: Zone): { notes: LineNote[]; length: number; anchor: number; hints?: (SegmentHint | null)[] } | null {
+  const src = lineNotesOf(zone);
+  if (!src) return null;
+  const hints = loopHints(zone, src.length, Math.max(0, src.anchor), hooks.meter());
+  return hints ? { ...src, hints } : src;
+}
+
+function lineNotesOf(zone: Zone): { notes: LineNote[]; length: number; anchor: number } | null {
   if (zone.loop && zone.loop.notes.length) {
     return { notes: zone.loop.notes.map((n) => ({ t: n.t, d: n.d, n: n.n, v: n.v })), length: zone.loop.length, anchor: zone.looper.anchor };
   }
   const seq = zone.sequence;
-  if (!seq.isDrumSequence && seq.steps.some((s) => s && s.notesArray.length)) {
+  if (!seq.isDrumSequence && !hintsChords(zone) && seq.steps.some((s) => s && s.notesArray.length)) {
     const ticks = seq.ticks;
     const notes: LineNote[] = [];
     seq.steps.slice(0, seq.length).forEach((s, i) => {
@@ -239,7 +305,7 @@ export function chordsTick(pos: number, tickIntervalMs = 0): void {
     if (!d) deciders.set(line.id, (d = new LiveChords()));
     const followers: Follower[] = fs.map((z) => ({ id: z.id, part: z.chords!.part, o: optionsOf(z, all), out: z }));
     let notes: HeardNote[] | null = null;
-    d.tick(songPos, () => (notes ??= heard(line, songPos, meter)), followers, meter, send, () => ahead(line, pos, meter));
+    d.tick(songPos, () => (notes ??= heard(line, songPos, meter)), followers, meter, send, () => ahead(line, pos, meter), () => liveHints(line, pos, meter));
   }
   // lines gone or followed by nobody: their decisions go
   for (const [id, d] of deciders) {
@@ -386,7 +452,7 @@ function makeLoops(line: Zone, which: Zone[], label: string, fromLive: boolean):
     if (!frozen.some((c) => c)) frozen = undefined;
     if (d.key) key = d.key;
   }
-  const p = progress(src.notes, src.length, meter, { ...harmonyOptions(lead), ...(frozen ? { frozen } : {}), ...(key ? { key } : {}) });
+  const p = progress(src.notes, src.length, meter, { ...harmonyOptions(lead), hints: src.hints, ...(frozen ? { frozen } : {}), ...(key ? { key } : {}) });
   const plan = { key: p.key, chords: p.chords as (Chord | null)[], length: src.length };
   const zs = hooks.zones();
   const anchor = anchorFor(src);
@@ -1188,7 +1254,7 @@ function applyStyle(zone: Zone, id: string): void {
       if (!line || !src || !withPlan.length) return;
       const lead = leadOf(line);
       if (decides) {
-        const p = progress(src.notes, src.length, hooks.meter(), harmonyOptions(lead));
+        const p = progress(src.notes, src.length, hooks.meter(), { ...harmonyOptions(lead), hints: src.hints });
         const plan = { key: p.key, chords: p.chords as (Chord | null)[], length: src.length };
         withPlan.forEach((z) => renderLoop(z, src, plan, lead, z.looper.anchor));
       } else {
@@ -1209,7 +1275,7 @@ function makeLoopsWith(line: Zone, which: Zone[], label: string, change: () => v
     change();
     const meter = hooks.meter();
     const lead = leadOf(line);
-    const p = progress(src.notes, src.length, meter, harmonyOptions(lead));
+    const p = progress(src.notes, src.length, meter, { ...harmonyOptions(lead), hints: src.hints });
     const plan = { key: p.key, chords: p.chords as (Chord | null)[], length: src.length };
     which.forEach((z) => renderLoop(z, src, plan, lead, z.looper.anchor));
   });

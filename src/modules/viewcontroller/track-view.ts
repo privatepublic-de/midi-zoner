@@ -1,4 +1,5 @@
 import { chordMarks, chordsTakeAlongChanged, endingMarks } from './chords';
+import { chordOfNotes, hintName } from '../zone/harmonize';
 import { Zone } from '../zone/zone-class';
 import { ZONES_CHANGED_EVENT, UPDATE_ZONE_VIEW_EVENT } from '../zone/interfaces';
 import type { NoteCurveJSON, CurveSeries } from '../zone/interfaces';
@@ -916,6 +917,9 @@ function drawLane(
   // a mini lane also shows a sequence that's off (dashed: it won't sound)
   const seqShown = seq.active || (!!mini && seqHasNotes(seq));
   const drums = seqShown && seq.isDrumSequence;
+  // chord hints: the steps don't sound (dashed), their chords are named along the bottom
+  const hints = seqShown && !drums && seq.chordHints;
+  const hintMarks: { s: number; name: string }[] = [];
   const running = timeline.running;
   // waiting toggles (mini lanes): where they land; a waiting Seq switch flips the sequence there
   const waiting = mini && running ? pendingOf(zone) : [];
@@ -1010,7 +1014,7 @@ function drawLane(
   // room at the bottom for the pedal's bar, so notes don't cover it
   const songGest = zone.loop?.g?.[SUSTAIN] ? PEDAL_PAD : 0;
   const takeGest = takeLane && latest?.g?.[SUSTAIN] ? PEDAL_PAD : 0;
-  const chordPad = zone.chords ? CHORD_PAD : 0;
+  const chordPad = zone.chords || hints ? CHORD_PAD : 0;
   const rowH = (h - 2 * LANE_PAD - songGest - chordPad) / rows;
   const noteH = Math.max(3, Math.min(drums ? 8 : 6, rowH - (drums ? 2 : 0)));
   const rowY = (row: number): number => songY + LANE_PAD + row * rowH + (rowH - noteH) / 2;
@@ -1358,7 +1362,7 @@ function drawLane(
   // ahead of it: the sequence step by step, as playback will decide each step
   // (Sequence.upcoming()); dashed where a condition or chance skips it
   if (seqShown) {
-    feedsArp = zone.arp_enabled;
+    feedsArp = zone.arp_enabled && !hints;
     const ticks = seq.ticks;
     const MAX_STEPS_AHEAD = 4096;
     const ahead = (lane: number, cur: number, each: (s: number, step: number, plays: boolean) => void): void => {
@@ -1399,6 +1403,12 @@ function drawLane(
         }
         const step = seq.steps[st];
         if (!step || step.notesArray.length === 0) return;
+        if (hints) {
+          const hint = chordOfNotes(step.notesArray.map((n) => n.number));
+          if (hint && plays && seqSounds(s)) hintMarks.push({ s, name: hintName(hint) });
+          for (const n of step.notesArray) note(s, s + Math.max(1, step.length) * ticks - 1, rowOf(n.number), n.velo, true);
+          return;
+        }
         const dur =
           (Math.max(1, step.length) - 1) * ticks + Math.max(1, Math.min(ticks * step.gateLength, ticks - 1));
         const hits = Math.max(1, step.ratchetCount);
@@ -1417,7 +1427,7 @@ function drawLane(
     feedsArp = false;
     if (!mini) {
       cornerLabel(
-        drums ? `${rows} lanes · ${seq.length} × ${divisionName(zone)}` : `${seq.length} × ${divisionName(zone)}`,
+        drums ? `${rows} lanes · ${seq.length} × ${divisionName(zone)}` : `${seq.length} × ${divisionName(zone)}${hints ? ' · chord hints' : ''}`,
         songY
       );
     }
@@ -1475,7 +1485,7 @@ function drawLane(
   }
   // a chords zone: the chord names along the lane's bottom, from where each comes in
   if (chordPad) {
-    const cm = chordMarks(zone, songHead - headX / ppt, songHead + (w - headX) / ppt);
+    const cm = zone.chords ? chordMarks(zone, songHead - headX / ppt, songHead + (w - headX) / ppt) : hintMarks;
     g.font = '600 10px "Barlow Semi Condensed", sans-serif';
     const ty = songY + h - songGest - CHORD_PAD;
     cm.forEach((m, i) => {

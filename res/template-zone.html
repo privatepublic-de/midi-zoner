@@ -284,9 +284,10 @@
       <div class="drum-step-container">${drumLanes}</div>
     </div>
     <div class="seqtools">
-      <div class="action seq_drum_tracks" title="A melodic sequence or drum lanes">
+      <div class="action seq_drum_tracks" title="A melodic sequence, drum lanes or chord hints (on a zone chords or bass zones follow)">
         <span class="mode-notes" data-action="${index}:seq_mode_notes">Notes</span
-        ><span class="mode-drums" data-action="${index}:seq_mode_drums">Drums</span>
+        ><span class="mode-drums" data-action="${index}:seq_mode_drums">Drums</span
+        ><span class="mode-hints" data-action="${index}:seq_mode_hints" title="Chord hints: the steps aren’t played, each step’s notes name a chord (one note: its root) for the chords and bass zones following this zone, for the step’s length">Chord hints</span>
       </div>
       <div class="label dismiss-for-drumsequence">Steps</div>
       <div class="val dismiss-for-drumsequence">

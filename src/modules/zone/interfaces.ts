@@ -229,6 +229,8 @@ export interface SequenceJSON {
   isDrumSequence: boolean;
   drumLanes: number;
   drum_lanes: DrumLaneJSON[];
+  /** Chord hints: the steps aren't played, they hint chords to the zones following this one */
+  hints?: boolean;
 }
 
 export interface ZoneArrangementJSON {

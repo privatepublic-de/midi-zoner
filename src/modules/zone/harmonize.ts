@@ -47,7 +47,7 @@ export interface Analysis {
   missing: number[];
 }
 
-type Quality = 'maj' | 'min' | 'dim' | 'aug' | '7' | 'sus4' | 'sus2' | 'q';
+export type Quality = 'maj' | 'min' | 'dim' | 'aug' | '7' | 'sus4' | 'sus2' | 'q';
 const QUALITY: Record<Quality, number[]> = {
   maj: [0, 4, 7],
   min: [0, 3, 7],
@@ -114,6 +114,8 @@ export interface HarmonyOptions {
   wait?: boolean;
   /** live: chords kept, per segment (null: free to choose) */
   frozen?: (Chord | null)[];
+  /** chord hints per segment (the line zone's sequence with Chord hints on): fixed where a hint starts, leant on over the rest of it */
+  hints?: (SegmentHint | null)[];
   /** live: the key found earlier (hysteresis), else analysed */
   key?: Key;
 }
@@ -219,11 +221,13 @@ const MINOR_MODES = [1, 5];
  * latest note is only where the line is now (often the fifth, a tune starting again), so the
  * tonic comes from where its phrases came to rest instead
  */
-export function analyse(line: LineNote[], length: number, meter: Meter = DEFAULT_METER, harmony = 0.5, begins = true, window = false): Analysis {
+export function analyse(line: LineNote[], length: number, meter: Meter = DEFAULT_METER, harmony = 0.5, begins = true, window = false, hinted?: HintWeights): Analysis {
   const segs = segmentsOf(length, meter);
   const seg = weighSegments(line, length, segs, meter);
   const hist = new Array(12).fill(0);
   seg.forEach((s) => s.forEach((x, pc) => (hist[pc] += x)));
+  // chords hinted count towards the key: their tones as held notes, their roots as emphasis
+  if (hinted) hinted.tones.forEach((x, pc) => (hist[pc] += x));
   const total = hist.reduce((a, b) => a + b, 0) || 1;
 
   // emphasis: the first strong note, the last note (live: where phrases rest), notes on bar 1s, the longest notes
@@ -257,6 +261,7 @@ export function analyse(line: LineNote[], length: number, meter: Meter = DEFAULT
     const lowest = Math.min(...sorted.map((n) => n.n));
     emph[lowest % 12] += 0.15;
   }
+  if (hinted) hinted.roots.forEach((x, pc) => (emph[pc] += x));
   const emphTotal = emph.reduce((a, b) => a + b, 0) || 1;
 
   const prior = [0.06, 0.035, 0.0, 0.015, 0.035, 0.05, -0.25];
@@ -332,6 +337,149 @@ export function triadOn(key: Key, deg: number): Quality {
   if (third === 3 && fifth === 7) return 'min';
   if (third === 3 && fifth === 6) return 'dim';
   return 'aug';
+}
+
+// ---------------------------------------------------------------- chord hints
+
+/**
+ * A chord hinted by the line zone's sequence (Chord hints on): a step's notes name a chord, a
+ * single note only its root (`quality` null: the engine chooses which chord on it)
+ */
+export interface ChordHint {
+  root: number;
+  quality: Quality | null;
+}
+
+/**
+ * A segment's hint: `starts`, the hint comes in on this beat (its chord is fixed here); else the
+ * beat lies further on in it, where the chord is leant on but passing and approach chords may
+ * come in as often as Chord changes allows (as a player comps a lead sheet)
+ */
+export interface SegmentHint {
+  hint: ChordHint;
+  starts: boolean;
+}
+
+/** How much a beat further on in a hint likes chords that fit it: Chord changes Slow holds them, Fast lets other chords in */
+export function hintLean(changes: number, beats: number): number {
+  return lerp(2.0, 0.05, Math.max(0, Math.min(1, changes))) * beats;
+}
+
+/** A hint over a stretch of the line (ticks): from its step for the step's length */
+export interface HintSpan {
+  t: number;
+  end: number;
+  hint: ChordHint;
+}
+
+/** What hinted chords add to the key analysis: their tones (as held notes) and their roots (as emphasis) */
+export interface HintWeights {
+  tones: number[];
+  roots: number[];
+}
+
+/**
+ * How a hint's notes may be read, first match wins among equally good readings: the quality, the
+ * tones it needs (from the root), the tones it may have (the fifth) and colour tones that don't
+ * count against it (7ths, 6ths, 9ths and 11ths: the zone's 7th & 9th setting decides those)
+ */
+const HINT_READS: { q: Quality; need: number[]; may: number[] }[] = [
+  { q: '7', need: [0, 4, 10], may: [7, 2, 9, 1, 3, 6, 8] },
+  { q: 'dim', need: [0, 3, 6], may: [9, 10] },
+  { q: 'aug', need: [0, 4, 8], may: [10, 11] },
+  { q: 'min', need: [0, 3], may: [7, 10, 11, 2, 5, 9] },
+  { q: 'maj', need: [0, 4], may: [7, 11, 2, 9, 6] },
+  { q: 'sus4', need: [0, 5, 7], may: [10, 2] },
+  { q: 'sus2', need: [0, 2, 7], may: [10, 11] },
+  { q: 'q', need: [0, 5, 10], may: [3] }
+];
+
+/**
+ * The chord a step's notes name: the reading that explains the most notes as chord tones, from the
+ * lowest note on a tie (A C E G is Am, C E G A is C; E G C is C, B D F G is G7); a single pitch class, or
+ * notes that name no chord (C G), hint only the lowest note as the root. Null without notes
+ */
+export function chordOfNotes(notes: number[]): ChordHint | null {
+  if (!notes.length) return null;
+  const sorted = [...notes].sort((a, b) => a - b);
+  const pcs = [...new Set(sorted.map((n) => n % 12))];
+  if (pcs.length === 1) return { root: pcs[0], quality: null };
+  // fewer notes left over first, then fewer read as colour (B D F G is G7, not Dm with a 6th), then the lower root, then the reading listed first
+  let best: ChordHint | null = null;
+  let bestRank = Infinity;
+  pcs.forEach((root, order) => {
+    const rel = new Set(pcs.map((pc) => (pc - root + 12) % 12));
+    HINT_READS.forEach((r, ri) => {
+      if (!r.need.every((i) => rel.has(i))) return;
+      const over = [...rel].filter((i) => !r.need.includes(i) && !r.may.includes(i)).length;
+      // notes read only as colour (a 6th, 7th or 9th); the fifth is the chord's own
+      const colour = [...rel].filter((i) => r.may.includes(i) && i !== 7).length;
+      const rank = over * 10000 + colour * 1000 + order * 10 + ri;
+      if (rank < bestRank) {
+        bestRank = rank;
+        best = { root, quality: r.q };
+      }
+    });
+  });
+  return best ?? { root: sorted[0] % 12, quality: null };
+}
+
+/** A hint's name in the lanes: the chord ("Am"), or "on D" for a root only */
+export function hintName(h: ChordHint): string {
+  return h.quality ? chordName({ root: h.root, quality: h.quality, degree: -1, kind: 'dia', prior: 0 }) : `on ${NAMES[h.root]}`;
+}
+
+/** Whether a chord is what a hint asks for (its root, and its quality when the hint names one) */
+export function fitsHint(c: Chord, h: ChordHint): boolean {
+  return c.root === h.root && (h.quality === null || c.quality === h.quality);
+}
+
+/** A hinted chord the key's choices don't have: the key's own triad on that root, else major */
+export function chordForHint(h: ChordHint, key: Key): Chord {
+  const s = MODE_STEPS[key.mode];
+  const deg = s.indexOf((h.root - key.tonic + 12) % 12);
+  const own = deg >= 0 ? triadOn(key, deg) : null;
+  const quality = h.quality ?? (own && own !== 'aug' ? own : 'maj');
+  const dia = deg >= 0 && quality === own;
+  return { root: h.root, quality, degree: dia ? deg : -1, kind: dia ? 'dia' : 'bor', prior: 0 };
+}
+
+/**
+ * The hint for each segment: the one covering the most of it (any part of it counts), else null;
+ * it starts there when it comes in within the segment (a few ticks early counts, as for notes)
+ */
+export function hintsPerSegment(segs: { t: number; end: number }[], spans: HintSpan[]): (SegmentHint | null)[] {
+  return segs.map((s) => {
+    let best: HintSpan | null = null;
+    let most = 0;
+    for (const h of spans) {
+      const o = Math.min(s.end, h.end) - Math.max(s.t, h.t);
+      if (o > most) {
+        most = o;
+        best = h;
+      }
+    }
+    return best ? { hint: best.hint, starts: best.t >= s.t - EARLY } : null;
+  });
+}
+
+/** What the hinted segments add to the key analysis: each chord tone as a note held over the segment, the root emphasised */
+export function hintWeights(segs: { t: number; end: number }[], hints: (ChordHint | null)[]): HintWeights | undefined {
+  // (each segment's chord hint, started there or not)
+  if (!hints.some((h) => h)) return undefined;
+  const tones = new Array(12).fill(0);
+  const roots = new Array(12).fill(0);
+  hints.forEach((h, i) => {
+    if (!h) return;
+    const beats = (segs[i].end - segs[i].t) / PPQ;
+    if (h.quality) for (const pc of QUALITY[h.quality].map((x) => (h.root + x) % 12)) tones[pc] += 0.5 * beats;
+    tones[h.root] += (h.quality ? 0.3 : 0.8) * beats;
+    // a root alone still says its fifth (every chord the engine picks on it has one): roots C and Bb
+    // then give C, G, Bb, F, enough for a key without a note played
+    if (!h.quality) tones[(h.root + 7) % 12] += 0.4 * beats;
+    roots[h.root] += 0.1 * beats;
+  });
+  return { tones, roots };
 }
 
 /**
@@ -484,13 +632,18 @@ export function changeCost(s: Segment, changes: number): number {
 
 export function progress(line: LineNote[], length: number, meter: Meter, o: HarmonyOptions): Progression {
   const h = Math.max(0, Math.min(1, o.harmony));
-  const analysis = o.key ? undefined : analyse(line, length, meter, h);
-  const key = o.key ?? analysis!.keys[0];
   const segs = segmentsOf(length, meter);
+  const hints = segs.map((_, i) => o.hints?.[i] ?? null);
+  const analysis = o.key ? undefined : analyse(line, length, meter, h, true, false, hintWeights(segs, hints.map((x) => x?.hint ?? null)));
+  const key = o.key ?? analysis!.keys[0];
   const w = weighSegments(line, length, segs, meter);
   const voc = vocabulary(key, h, !!o.blues, !!o.subs);
   const K = voc.length;
   const N = segs.length;
+  // hinted segments: only chords that fit the hint (one the key's choices lack is added)
+  hints.forEach((ht) => {
+    if (ht && !voc.some((c) => fitsHint(c, ht.hint))) voc.push(chordForHint(ht.hint, key));
+  });
   const frozen = o.frozen ?? [];
   const fixed = frozen.map((c) => (c ? voc.findIndex((v) => v.root === c.root && v.quality === c.quality) : -1));
   frozen.forEach((c, i) => {
@@ -513,6 +666,9 @@ export function progress(line: LineNote[], length: number, meter: Meter, o: Harm
       let x = fitOf(w[i], c, key) + 0.25 * c.prior * len;
       if (o.seed) x += (hashRoll(o.seed, s.bar, c.root, QUALITY_INDEX[c.quality]) - 0.5) * 1.2 * len;
       x += freeNoise(o, s, c) * len;
+      // further on in a hint: its chords are liked, others may pass (as Chord changes allows)
+      const ht = hints[i];
+      if (ht && !ht.starts && fitsHint(c, ht.hint)) x += hintLean(o.changes, len);
       return x;
     })
   );
@@ -522,7 +678,14 @@ export function progress(line: LineNote[], length: number, meter: Meter, o: Harm
   // a change into segment i costs trans[a][b] + off[i] (staying costs nothing)
   const off = segs.map((s) => -changeCost(s, o.changes) + (s.beat === 0 ? 0.25 * (1 - h) : 0));
   const step = (i: number, a: number, b: number) => (a === b ? 0 : trans[a][b] + off[i]);
-  const allowed = (i: number, k: number) => (fixed[i] >= 0 ? fixed[i] === k : k < K);
+  // chords kept first (live already followed the hints), then hints; chords added for a hint or a kept chord only where asked for
+  // (a chord added for a hint may also go on over the rest of it)
+  const allowed = (i: number, k: number) => {
+    if (fixed[i] >= 0) return fixed[i] === k;
+    const ht = hints[i];
+    if (ht?.starts) return fitsHint(voc[k], ht.hint);
+    return k < K || (!!ht && fitsHint(voc[k], ht.hint));
+  };
   const lastBonus = voc.map(cadenceLast);
 
   // An upper bound per first chord, from one backward pass: rest[b] = the best from segment i on
@@ -531,7 +694,7 @@ export function progress(line: LineNote[], length: number, meter: Meter, o: Harm
   for (let b = 0; b < KK; b++) {
     if (!allowed(N - 1, b)) continue;
     let close = N > 1 ? -Infinity : 0;
-    if (N > 1) for (let f = 0; f < K; f++) close = Math.max(close, step(0, b, f));
+    if (N > 1) for (let f = 0; f < KK; f++) if (allowed(0, f)) close = Math.max(close, step(0, b, f));
     rest[b] = node[N - 1][b] + lastBonus[b] + close;
   }
   for (let i = N - 2; i >= 1; i--) {
@@ -547,7 +710,7 @@ export function progress(line: LineNote[], length: number, meter: Meter, o: Harm
 
   // Viterbi for each first chord, then close the cycle (last → first). The most promising first
   // chords go first, and one whose bound can't beat the best is skipped: the same result, far fewer runs
-  const firsts = (fixed[0] >= 0 ? [fixed[0]] : [...Array(K).keys()]).map((f) => {
+  const firsts = [...Array(KK).keys()].filter((f) => allowed(0, f)).map((f) => {
     let u = node[0][f] + cadenceFirst(voc[f]);
     if (N > 1) {
       let m = -Infinity;

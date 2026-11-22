@@ -49,7 +49,15 @@ import {
   bassLine,
   triadOn,
   chordName,
-  QUALITY_INDEX
+  QUALITY_INDEX,
+  SegmentHint,
+  hintLean,
+  HintSpan,
+  HintWeights,
+  hintsPerSegment,
+  hintWeights,
+  fitsHint,
+  chordForHint
 } from './harmonize';
 
 /** A note of the line, at song positions; `held`: still down */
@@ -188,6 +196,9 @@ export class LiveChords {
   private voices = new Map<string, Voice>();
   private token = 0;
   private check: { seg: Segment; at: number } | null = null;
+  /** chords hinted around the beat being decided (song ticks): the line zone's sequence with Chord hints on */
+  private hints: HintSpan[] = [];
+  private hintsSeen = new Map<number, HintSpan>();
   /** where the line sounded last (song ticks; it outlives what `heard` reaches back) */
   private lastSound: number | null = null;
   /** 0 = the line plays … 1 = it has rested a while, the combo waits for it */
@@ -208,7 +219,7 @@ export class LiveChords {
    * come (from this tick on, a bar and a beat ahead) when they are known (a take playing along),
    * else null: then each beat is decided on what it will play, not guessed
    */
-  tick(pos: number, heard: () => HeardNote[], followers: Follower[], meter: Meter, send: Send, ahead?: () => HeardNote[] | null): boolean {
+  tick(pos: number, heard: () => HeardNote[], followers: Follower[], meter: Meter, send: Send, ahead?: () => HeardNote[] | null, hints?: () => HintSpan[]): boolean {
     this.sync(followers, send);
     if (!followers.length) return false;
     let changed = false;
@@ -234,7 +245,14 @@ export class LiveChords {
       }
       return changed;
     }
-    if (seg) changed = this.decide(seg, segs, pos, heard(), ahead?.() ?? null, o, followers, meter) || changed;
+    if (seg) {
+      // hints are kept as they come (the key needs the ones before this beat too), each by where it starts
+      for (const h of hints?.() ?? []) this.hintsSeen.set(h.t, h);
+      const keep = seg.t - WINDOW_BARS * bar;
+      for (const [t, h] of this.hintsSeen) if (h.end < keep) this.hintsSeen.delete(t);
+      this.hints = [...this.hintsSeen.values()];
+      changed = this.decide(seg, segs, pos, heard(), ahead?.() ?? null, o, followers, meter) || changed;
+    }
     if (this.check && pos >= this.check.at) {
       const c = this.check;
       this.check = null;
@@ -277,6 +295,8 @@ export class LiveChords {
     this.vamp = null;
     this.ending = null;
     this.finished = false;
+    this.hintsSeen.clear();
+    this.hints = [];
   }
 
   /**
@@ -408,11 +428,14 @@ export class LiveChords {
     const line: LineNote[] = heard
       .filter((h) => h.s >= from && h.s < seg.t)
       .map((h) => ({ t: h.s - from, d: Math.max(1, Math.min(h.d, seg.t - h.s)), n: h.n, v: h.v }));
-    // a key needs a few notes and at least three pitch classes
-    if (line.length < 4 || new Set(line.map((n) => n.n % 12)).size < 3) return;
+    // chords hinted from the window on, up to two bars ahead (known: the sequence plays them), count towards the key
+    const hinted = this.hintWeightsFor(from, seg.t + 2 * bar);
+    const hintedTones = hinted ? hinted.tones.filter((x) => x > 0).length : 0;
+    // a key needs a few notes and at least three pitch classes (or chords hinted with three)
+    if ((line.length < 4 || new Set(line.map((n) => n.n % 12)).size < 3) && hintedTones < 3) return;
     // the window's first note opens the line only when nothing was heard before it
     const begins = !heard.some((h) => h.s < from);
-    const a = analyse(line, seg.t - from, meter, o.harmony, begins, true);
+    const a = analyse(line, seg.t - from, meter, o.harmony, begins, true, hinted);
     const best = a.keys[0];
     const same = (x: Key, y: Key) => x.tonic === y.tonic && x.mode === y.mode;
     if (!this.key) {
@@ -446,6 +469,18 @@ export class LiveChords {
       this.keySince = seg.t;
       this.rival = null;
     }
+  }
+
+  /** What the hints between `from` and `to` (song ticks) add to the key analysis */
+  private hintWeightsFor(from: number, to: number): HintWeights | undefined {
+    const spans = this.hints.map((h) => ({ t: Math.max(from, h.t), end: Math.min(to, h.end) })).filter((x) => x.end > x.t);
+    if (!spans.length) return undefined;
+    return hintWeights(spans, this.hints.filter((h) => Math.min(to, h.end) > Math.max(from, h.t)).map((h) => h.hint));
+  }
+
+  /** The hint for a beat (the one covering most of it), else null */
+  private hintAt(seg: { t: number; end: number }): SegmentHint | null {
+    return this.hints.length ? hintsPerSegment([seg], this.hints)[0] : null;
   }
 
   /**
@@ -667,14 +702,37 @@ export class LiveChords {
     // waiting: the vamp goes on from its own last chord and is what's logged (the form, a loop kept
     // from it); what's played may stray from it
     const ranked = this.scores(seg, w, o, meter, false, this.waiting && waited ? this.vamp : this.chord).sort((a, b) => b.score - a.score);
-    const vamp = ranked[0].chord;
+    // a hint coming in on this beat: the best chord that fits it (its own when none of the key's
+    // choices does); further on in a hint its chords are liked, and on the beat before the next
+    // one chords leading into it, so passing and approach chords come in as Chord changes allows
+    const sh = this.hintAt(seg);
+    const key = this.key;
+    const len = (seg.end - seg.t) / PPQ;
+    const nextHint = this.hintAt({ t: seg.end, end: seg.end + (seg.end - seg.t) });
+    const target = nextHint?.starts ? chordForHint(nextHint.hint, key) : null;
+    const h = Math.max(0, Math.min(1, o.harmony));
+    const lean = (list: { chord: Chord; score: number }[]) => {
+      if (!sh && !target) return list;
+      return list
+        .map((r) => {
+          let x = r.score;
+          if (sh && !sh.starts && fitsHint(r.chord, sh.hint)) x += hintLean(o.changes, len);
+          if (target) x += 0.8 * transition(r.chord, target, key, h, !!o.subs);
+          return { chord: r.chord, score: x };
+        })
+        .sort((a, b) => b.score - a.score);
+    };
+    const pick = (list: { chord: Chord; score: number }[]) =>
+      sh?.starts ? (list.find((r) => fitsHint(r.chord, sh.hint))?.chord ?? chordForHint(sh.hint, key)) : lean(list)[0].chord;
+    const vamp = pick(ranked);
     this.vamp = vamp;
-    const best = this.waiting ? this.scores(seg, w, o, meter, true).sort((a, b) => b.score - a.score)[0].chord : vamp;
+    const best = this.waiting ? pick(this.scores(seg, w, o, meter, true).sort((a, b) => b.score - a.score)) : vamp;
     const prev = this.chord;
     const same = prev && prev.root === best.root && prev.quality === best.quality;
     this.log.set(seg.t, this.waiting ? vamp : same ? prev! : best);
     this.trimLog(seg.t - LOG_BARS * barTicks(meter));
-    this.check = coming ? null : { seg, at: seg.t + LISTEN };
+    // a hinted beat isn't corrected after it: the hint says what it is
+    this.check = coming || sh ? null : { seg, at: seg.t + LISTEN };
     const barEnd = segs[segs.length - 1].end;
     if (same && seg.beat !== 0 && !back) {
       // the chord goes on; a follower without a voice (just switched on, or its zone replaced by undo) comes in now
