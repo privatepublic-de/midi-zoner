@@ -1177,23 +1177,31 @@ function blockHTML(zone: Zone): string {
       <div class="cb-segs cb-strum">${STRUMS.map((name, i) => `<a data-strum="${i}">${escapeHTML(name)}</a>`).join('')}</div></div>`;
   const sustainRow = `<div class="cb-sl" title="The sustain pedal (CC 64), worked as a keyboard player in a band does. Chord: down just after a chord comes in, up right before the next. Beats: lifted and pressed again on every beat. Accents: down on the loudest hits, which ring, up on the softer ones. Strong beats: rings over the bar's 1 and its middle (1 and 3 in 4/4), lifted on the other beats. For devices that answer the sustain pedal"><span class="label">Sustain</span>
       <div class="cb-segs cb-sustain">${SUSTAINS.map((name, i) => `<a data-sustain="${i}">${escapeHTML(name)}</a>`).join('')}</div></div>`;
-  // When you rest: the zone choosing the chords decides for the whole line (LiveChords waits once per line)
+  // When you rest: the zone choosing the chords decides for the whole line (LiveChords waits once per line),
+  // so it sits with the line's actions (Clear, Finish), not among the zone's own settings
   const waitRow = leads
-    ? `<div class="cb-sl" title="When the zone you play rests for two bars or plays one note over and over: Wait = the chords and bass go on with their last chords, looser and thinner, until you play again; Play on = they keep playing as before. For every chords and bass zone following the same zone"><span class="label">When you rest</span>
+    ? `<div class="cb-wait-row" title="When the zone you play rests for two bars or plays one note over and over: Wait = the chords and bass go on with their last chords, looser and thinner, until you play again; Play on = they keep playing as before. For every chords and bass zone following the same zone"><span class="label">When you rest</span>
       <div class="cb-segs cb-wait"><a data-wait="1">Wait</a><a data-wait="0">Play on</a></div></div>`
     : '';
-  // More in two groups: how it plays (feel), then which chords (harmony)
+  // More in two groups (Nov 23, the user's pick from mocks): how it plays (how a chord is struck, the
+  // pedal, timing, touch), then which chords (and where they sit); a bass has its Pedal with how it plays
   const row = (k: keyof ChordSettings) => sliders.find((m) => m.k === k);
   const slider = (m: SliderSpec | undefined) =>
     m
       ? `<label class="cb-sl" title="${escapeHTML(m.title)}"><span class="label">${m.label}</span><small>${m.left}</small>
       <input type="range" data-k="${m.k}" min="${m.min ?? 0}" max="${m.max ?? 1}" step="${m.step ?? 0.05}" tabindex="-1"><small>${m.right}</small></label>`
       : '';
-  const feel = (part === 'chords' ? strumRow + sustainRow : '') + swingRow + slider(row('accents')) + slider(row('vary')) + waitRow;
+  const feel =
+    part === 'chords'
+      ? strumRow + slider(row('unfold')) + sustainRow + swingRow + slider(row('accents')) + slider(row('vary'))
+      : swingRow + slider(row('accents')) + pedalRow;
   const chordsGroup =
-    slider(row('changes')) + slider(row('harmony')) + slider(row('tensions')) + (part === 'chords' ? bluesRow : pedalRow) + slider(row('unfold')) + slider(row('register'));
+    part === 'chords'
+      ? slider(row('changes')) + bluesRow + slider(row('register')) + slider(row('tensions'))
+      : slider(row('harmony')) + slider(row('changes'));
   const actions = `<span class="cb-actions">
         ${line ? '<a class="cb-text cb-startover" title="Clear the key and chords heard and listen anew, for every chords and bass zone following the same zone; chord loops playing there are switched off (kept)">Clear</a>' : ''}
+        ${waitRow}
         ${line ? `<span class="cb-ends">${endsHtml('lightButton')}</span>` : ''}
         ${leads ? '<a class="cb-text cb-best" title="Back to the chords that fit best" hidden>Back to best</a><a class="lightButton cb-another" title="Other chords that also fit">Other chords</a>' : ''}
       </span>`;

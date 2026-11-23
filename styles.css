@@ -7462,7 +7462,7 @@ body.track-view:not(.minimized) .channels > .ch.showchords {
 .chords-block > .cb-more {
   grid-area: more;
   grid-template-columns: auto auto;
-  column-gap: 32px;
+  column-gap: 40px;
   align-items: start;
   padding: 14px 16px 16px 24px;
   border-left: 1px solid var(--darker-3);
@@ -7567,7 +7567,7 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
   overflow: hidden;
 }
 .chords-block .cb-segs a {
-  padding: 2px 8px;
+  padding: 1px 8px;
   background: var(--slate-raise);
   color: var(--slate-dim);
   border-left: 1px solid var(--slate-line);
@@ -7579,9 +7579,52 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
 .chords-block .cb-segs a:hover {
   color: var(--text-base-color);
 }
+/* the chosen one: the quiet chosen look of the octave selector (Nov 23, the user's pick from mocks:
+   the on fill made the choices heavy) */
 .chords-block .cb-segs a.on {
-  background: var(--on);
-  color: var(--ink);
+  background: var(--slate-line);
+  color: var(--text-base-color);
+  font-weight: 600;
+}
+/* Blues 7ths, Jazz subs: two switches of their own, each with its light */
+.chords-block .cb-segs.cb-flags {
+  gap: 6px;
+  border: none;
+  overflow: visible;
+  a {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    padding: 1px 9px 1px 7px;
+    border: 1px solid var(--slate-line);
+    border-radius: var(--radius);
+    background: transparent;
+    &::before {
+      content: '';
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: #3b4047;
+      box-shadow: inset 0 0 0 1px #4a5058;
+    }
+    &.on {
+      background: transparent;
+      font-weight: 400;
+      &::before {
+        background: var(--live);
+        box-shadow: 0 0 5px var(--live);
+      }
+    }
+  }
+}
+/* When you rest: with the line's actions, after Clear */
+.chords-block .cb-wait-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  .label {
+    color: var(--slate-dim);
+  }
 }
 .chords-block .cb-pads {
   display: flex;
@@ -7716,21 +7759,24 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
 .chords-block .cb-more {
   display: grid;
 }
-/* a group: label, left word, slider, right word; buttons span the last three */
+/* a group: label, then every control from one left edge (Nov 23, the user's pick from mocks: words
+   beside the sliders and choices starting further left made the rows wobble); a slider's end words
+   show under its track while pointed at or dragged; choices are as wide as their words */
 .chords-block .cb-group {
   display: grid;
-  grid-template-columns: max-content max-content 150px max-content;
-  column-gap: 8px;
-  row-gap: 10px;
+  /* a choice wider than a slider (Sustain) widens the column, never runs into the next group */
+  grid-template-columns: max-content minmax(168px, max-content);
+  column-gap: 14px;
+  row-gap: 9px;
   align-items: center;
 }
 .chords-block .cb-head {
   grid-column: 1 / -1;
-  margin-bottom: -2px;
   color: var(--slate-dim);
   font-size: 12px;
 }
 .chords-block .cb-sl {
+  position: relative;
   display: grid;
   grid-column: 1 / -1;
   grid-template-columns: subgrid;
@@ -7738,26 +7784,38 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
 }
 .chords-block .cb-sl .label {
   min-width: 0;
-  padding-right: 8px;
-}
-.chords-block .cb-sl small {
-  color: var(--slate-dim);
-  font-size: 11px;
-  text-align: right;
-}
-.chords-block .cb-sl small:last-child {
-  text-align: left;
 }
 .chords-block .cb-sl input {
-  width: 100%;
+  grid-column: 2;
+  grid-row: 1;
+  width: 168px;
   margin: 0;
+}
+.chords-block .cb-sl small {
+  position: absolute;
+  grid-column: 2;
+  grid-row: 1;
+  top: calc(100% - 1px);
+  left: 0;
+  color: var(--slate-dim);
+  font-size: 10px;
+  line-height: 11px;
+  opacity: 0;
+  transition: opacity 120ms;
+  pointer-events: none;
+}
+/* at the track's end (the column can be wider: Sustain's choices) */
+.chords-block .cb-sl small:last-child {
+  left: 168px;
+  transform: translateX(-100%);
+}
+.chords-block .cb-sl:is(:hover, :has(input:active)) small {
+  opacity: 1;
 }
 .chords-block .cb-sl .cb-segs {
   grid-column: 2 / -1;
-  display: flex;
+  justify-self: start;
   a {
-    flex: 1;
-    text-align: center;
     white-space: nowrap;
   }
 }
