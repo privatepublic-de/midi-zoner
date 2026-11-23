@@ -1090,11 +1090,21 @@ function drawLane(
     g.globalAlpha = (silent && !mini ? 0.3 : 0.45 + (0.55 * velo) / 127) * alpha;
     if (ghost) {
       // a step that won't play this time (condition, chance, muted lane)
+      // on whole device pixels: at fractional ones the dashes antialias anew every frame
+      // as the note scrolls, and small faint notes (chord hints) shimmer
       g.globalAlpha *= 0.6;
       g.strokeStyle = colour;
-      g.setLineDash([2, 2]);
-      g.strokeRect(x0 + 0.5, y + 0.5, width - 1, noteH - 1);
+      const dpr = window.devicePixelRatio || 1;
+      const snap = (v: number): number => Math.round(v * dpr) / dpr;
+      const lw = Math.max(1, Math.round(dpr)) / dpr;
+      const dash = Math.max(1, Math.round(2 * dpr)) / dpr;
+      const sx = snap(x0);
+      const sy = snap(y);
+      g.lineWidth = lw;
+      g.setLineDash([dash, dash]);
+      g.strokeRect(sx + lw / 2, sy + lw / 2, snap(x0 + width) - sx - lw, snap(y + noteH) - sy - lw);
       g.setLineDash([]);
+      g.lineWidth = 1;
     } else if (curve?.press) {
       // played with MPE: brighter where the key was pressed harder
       const a = g.globalAlpha;
@@ -1490,10 +1500,13 @@ function drawLane(
     const ty = songY + h - songGest - CHORD_PAD;
     cm.forEach((m, i) => {
       const cx = Math.round(x(m.s));
-      const end = i + 1 < cm.length ? Math.round(x(cm[i + 1].s)) : w;
-      if (end < 0 || cx > w) return;
-      const tw = Math.min(end - cx - 2, Math.ceil(g.measureText(m.name).width) + 7);
-      if (tw < 8 || underPlate(cx, ty, cx + tw, ty + 11)) return;
+      // whole names only, where they fit before the next one: the room is measured unrounded,
+      // as it's the same every frame (rounded it flips by a pixel as the lane scrolls, and
+      // names close together, a run of 16th hints, came and went)
+      const room = i + 1 < cm.length ? (cm[i + 1].s - m.s) * ppt - 2 : Infinity;
+      if (cx > w || (i + 1 < cm.length && x(cm[i + 1].s) < 0)) return;
+      const tw = Math.ceil(g.measureText(m.name).width) + 7;
+      if (tw > room || underPlate(cx, ty, cx + tw, ty + 11)) return;
       g.globalAlpha = 0.9;
       g.fillStyle = '#15171a';
       g.fillRect(cx, ty, tw, 11);
