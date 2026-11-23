@@ -129,7 +129,16 @@ export class Zone {
   mod = true;
   sustain = true;
   _sustain_on = false;
-  sustain_state = false;
+  private _sustainState = false;
+  /** Keys let go of while the pedal is down: still sounding, outlined on the keyboard until it lifts */
+  pedalRinging = new Set<number>();
+  get sustain_state(): boolean {
+    return this._sustainState;
+  }
+  set sustain_state(v: boolean) {
+    this._sustainState = v;
+    if (!v) this.pedalRinging.clear();
+  }
   cc = false;
   cc_controllers: CCController[] = [
     {
@@ -961,6 +970,7 @@ export class Zone {
                 if (srcNote) {
                   sourceActiveNotes[srcKey] = null;
                   this.removeNote(srcNote);
+                  if (!fromSequencer && this.sustain_state) this.pedalRinging.add(srcNote.number);
                   // Decided by whether the note-on went out, not by the current
                   // transport state: a key held across Start would otherwise stick
                   const sentOn = this.passedThrough.get(srcNote);
@@ -990,7 +1000,9 @@ export class Zone {
           if (played) return played;
           if (data[1] == 0x40 && !this.sustain) return;
           if (data[1] == 0x01 && !this.mod) return;
-          if (data[1] == 0x40) {
+          // your pedal: the state follows what the mix sends (emitGesture), so a loop
+          // holding it down keeps it down when you lift yours
+          if (data[1] == 0x40 && !fromMidiInput) {
             this.sustain_state = data[2] > 0;
             requestAnimationFrame(this._renderNotesBound);
           }
@@ -1346,6 +1358,8 @@ export class Zone {
     }
   }
 
+  static readonly PEDAL_TITLE = 'Hold the sustain pedal down on the synth (CC 64) until you press this again';
+
   private _renderQueued = false;
 
   /** renderNotes() on the next frame, once however many requests come in (MPE floods) */
@@ -1374,9 +1388,13 @@ export class Zone {
 
       context.clearRect(0, 0, cwidth, rect.height);
 
-      if (this.sustain_state) {
-        context.fillStyle = NoteDisplay.fillSustain;
-        context.fillRect(0, rect.height - 2, cwidth, 2);
+      // the Pedal chip outlined while your pedal, the loop or the chords hold it down
+      // (filled, as a switch, only while its own press holds it)
+      const chip = this._$('.action.sustain_on') as HTMLElement | null;
+      if (chip) {
+        const by = this.sustain_state && !this._sustain_on ? this.gestureMix.pedalBy() : '';
+        chip.classList.toggle('held', !!by);
+        chip.title = by ? `Held down by ${by}; press to keep it down yourself` : Zone.PEDAL_TITLE;
       }
 
       // Draw faint outlines for all 128 keys as a background reference
@@ -1494,6 +1512,25 @@ export class Zone {
           .filter((n) => n.fromInput)
           .map((n) => n.number);
         drawNoteList(seqNumbers, NoteDisplay.fillSeq, NoteDisplay.fillSeqBlack);
+        // keys let go of under the pedal, still sounding: outlined (a dim fill would read
+        // as a sequencer or loop note)
+        const ringing = [...this.pedalRinging].filter((n) => !liveNumbers.includes(n));
+        if (ringing.length) {
+          context.save();
+          context.strokeStyle = NoteDisplay.strokeRinging;
+          context.lineWidth = 1;
+          ringing.forEach((n) => {
+            const isBlack = Note.isBlackKey(n);
+            const wk = Note.nearestWhiteKeyIndex(n);
+            const x = isBlack ? notewidth * wk + blackkeyoffset : whitekeyoffset + notewidth * wk;
+            const w = isBlack ? blackkeywidth : whitekeywidth;
+            const h = isBlack ? NoteDisplay.heightBlack : NoteDisplay.height;
+            context.beginPath();
+            context.roundRect(x + 0.5, NoteDisplay.top + 0.5, w - 1, h - 1, isBlack ? [0, 0, 1, 1] : [0, 0, 2, 2]);
+            context.stroke();
+          });
+          context.restore();
+        }
         const liveFill = this.mpe !== MpeMode.OFF ? NoteDisplay.fillMpeKey : NoteDisplay.fill;
         drawNoteList(liveNumbers, liveFill, this.mpe !== MpeMode.OFF ? NoteDisplay.fillMpeKey : NoteDisplay.fillBlack);
       }

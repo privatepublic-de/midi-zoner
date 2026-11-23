@@ -10,7 +10,8 @@ export class NoteDisplay {
   static readonly fillArpBlack = 'rgba(255,255,255,.28)';
   static readonly fillArpPlayed = 'rgba(255,255,196,1)';
   static readonly fillBlack = 'rgba(255,255,255,1)';
-  static readonly fillSustain = 'rgba(255,255,255,.5)';
+  // a key let go of while the pedal holds it: outlined
+  static readonly strokeRinging = 'rgba(255,255,255,.75)';
   static readonly fillOctaveLabel = 'rgba(255,255,255,0.2)';
   // MPE: held keys dimmer, so the dots over them read
   static readonly fillMpeKey = 'rgba(255,255,255,.3)';

@@ -432,6 +432,14 @@ export class GestureMix {
     this.update(key, true);
   }
 
+  /** Who holds sustain down besides the Pedal button, in words ('' = nobody) */
+  pedalBy(): string {
+    if ((this.live.get(SUSTAIN) ?? 0) >= 64) return 'your pedal';
+    if ((this.loop.get(SUSTAIN) ?? 0) >= 64) return 'the loop';
+    if (this.chords) return 'the chords';
+    return '';
+  }
+
   /** A chords zone's live chords press or lift the pedal */
   chordsPedal(down: boolean): void {
     if (this.detached || this.chords === down) return;
