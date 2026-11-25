@@ -1344,20 +1344,19 @@ function renderSummary(zone: Zone): void {
   const st = styleById(s.style);
   const style = st ? `${st.name}${differsFromStyle(s, part) ? ' •' : ''}` : '';
   const rhythm = part === 'chords' ? RHYTHMS[s.rhythm] : '';
-  // the line zone as its number in a box of its colour (as the followed zone's lane shows "to [3]"), then its name
-  const colour = line?.elements?.zoneElement ? getComputedStyle(line.elements.zoneElement).getPropertyValue('--zone-color').trim() : '';
-  const key = [part, line ? lineLabel(line) : zone.chords.follows ? '!' : '', colour, style, rhythm].join('|');
+  const key = [part, line ? lineLabel(line) : zone.chords.follows ? '!' : '', style, rhythm].join('|');
   if (el.dataset.key !== key) {
     el.dataset.key = key;
-    const follows = line
-      ? `<span class="label">from</span><span class="cs-line" title="${escapeHTML(lineLabel(line))}">` +
-        `<span class="cs-num" style="background:${escapeHTML(colour)}">${hooks.zones().indexOf(line) + 1}</span>${escapeHTML(line.label || 'Zone')}</span>`
+    // the zone it follows last and dim, no coloured box: it is set once and rarely changed, and the
+    // followed zone's lane names its followers in their colours (Nov 25, the user's pick from mocks)
+    const from = line
+      ? `<span class="cs-from" title="Follows ${escapeHTML(lineLabel(line))}">from ${escapeHTML(lineLabel(line))}</span>`
       : `<span class="cs-none">${zone.chords.follows ? '⚠ The zone it follows is missing' : 'Follows no zone yet'}</span>`;
-    const parts = [style, rhythm].filter((x) => x).map((x) => `<span class="cs-sep">·</span><span>${escapeHTML(x)}</span>`).join('');
+    const words = [style, rhythm].filter((x) => x).map((x) => `<span>${escapeHTML(x)}</span>`);
     el.innerHTML =
       // no "Chords" / "Bass" first: the switch above names it (Nov 21, the user's pick from mocks);
       // Edit right after the words, so the card's corner stays the zone number's (Nov 25, ditto)
-      `${follows}${parts}` +
+      [...words, from].join('<span class="cs-sep">·</span>') +
       `<a class="lightButton cs-edit" title="Set up the ${part === 'bass' ? 'bass' : 'chords'}: who it follows, style, rhythm, pads and more (double-click the row)"><i class="material-icons">edit</i>Edit</a>`;
   }
   el.title = `${part === 'bass' ? 'Bass' : 'Chords'} of this zone (double-click: edit)`;

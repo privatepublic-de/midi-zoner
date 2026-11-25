@@ -7886,37 +7886,16 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
   white-space: nowrap;
   cursor: default;
 }
-.chords-sum > .label,
 .chords-sum .cs-sep,
+.chords-sum .cs-from,
 .chords-sum .cs-none {
   color: var(--slate-dim);
-}
-.chords-sum .cs-line {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  min-width: 0;
-}
-/* the followed zone's number in its colour, as the "to [3]" boxes on its lane */
-.chords-sum .cs-num {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 15px;
-  height: 15px;
-  margin-right: 4px;
-  padding: 0 3px;
-  box-sizing: border-box;
-  border-radius: var(--radius-sm);
-  color: var(--on-text);
-  font-weight: 600;
-  font-size: 11px;
-  vertical-align: 1px;
 }
 .chords-sum .cb-text {
   font-size: 12px;
 }
 /* short of room: the style and rhythm give way, the rest keeps its size */
-.chords-sum > :is(.cs-edit, .label, .cs-sep) {
+.chords-sum > :is(.cs-edit, .cs-from, .cs-none, .cs-sep) {
   flex: none;
 }
 .chords-sum > span:not([class]) {
