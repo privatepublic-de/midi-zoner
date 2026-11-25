@@ -1100,7 +1100,13 @@ function drawBlock(zone: Zone, el: HTMLElement): void {
     setSlider(inp, s[inp.dataset.k as keyof ChordSettings] as number);
   });
   el.querySelectorAll<HTMLElement>('.cb-best').forEach((b) => (b.hidden = !s.seed));
-  // the style, marked • once something was changed since
+  // the style, marked • once something was changed since, with Reset beside it then
+  const st0 = styleById(s.style);
+  const differs = !!st0 && differsFromStyle(s, part);
+  el.querySelectorAll<HTMLElement>('.cb-reset').forEach((b) => {
+    b.hidden = !differs;
+    if (st0) b.title = `Back to ${st0.name}’s settings`;
+  });
   const sel = el.querySelector<HTMLSelectElement>('.cb-style');
   if (sel && document.activeElement !== sel) {
     const st = styleById(s.style);
@@ -1233,7 +1239,7 @@ function blockHTML(zone: Zone): string {
       <span class="label cb-gap">Style</span>
       <select class="cb-style" tabindex="-1" title="Sets this zone and the other chords and bass zones on the same line together (• : changed since)">
         <option value="">No style</option>${STYLE_GROUPS.map((g) => `<optgroup label="${escapeHTML(g)}">${stylesIn(g).map((st) => `<option value="${st.id}">${escapeHTML(st.name)}</option>`).join('')}</optgroup>`).join('')}
-      </select>
+      </select><a class="cb-text cb-reset" hidden>Reset</a>
       <span class="label cb-gap">Rhythm</span>
       <select class="cb-rhythm-sel" tabindex="-1" title="${part === 'bass' ? 'How the bass plays its line' : 'How the chords hit'}">${rhythmOptions(part)}</select>
       ${actions}
@@ -1248,7 +1254,7 @@ function blockHTML(zone: Zone): string {
 }
 
 /** A setting changed (one undo step): a loop made of chords is redone, live it applies to the next chord */
-function setSettings(zone: Zone, change: Partial<ChordSettings>, label = 'Chords'): void {
+function setSettings(zone: Zone, change: Partial<ChordSettings>, label = 'Chords', also?: () => void): void {
   const zs = hooks.zones();
   const index = zs.indexOf(zone);
   // the zone was replaced meanwhile (undo, an arrangement switch during a drag)
@@ -1259,7 +1265,10 @@ function setSettings(zone: Zone, change: Partial<ChordSettings>, label = 'Chords
   const plan = planOf(zone);
   // a change of the chords themselves goes to every follower with a loop made of chords
   if (line && decides && plan && followersOf(line)[0] === zone) {
-    makeLoopsWith(line, followersOf(line).filter((z) => planOf(z)), label, () => Object.assign(zone.chordSet, change));
+    makeLoopsWith(line, followersOf(line).filter((z) => planOf(z)), label, () => {
+      Object.assign(zone.chordSet, change);
+      also?.();
+    });
     return;
   }
   // the bass's pedal decides whether the chords leave out their roots: their loops are played anew too
@@ -1269,9 +1278,23 @@ function setSettings(zone: Zone, change: Partial<ChordSettings>, label = 'Chords
   const redo: [Zone, ChordPlan | null][] = liveOnly ? [] : [[zone, plan], ...chordsToo.map((z): [Zone, ChordPlan | null] => [z, planOf(z)])];
   hooks.commit([index, ...chordsToo.map((z) => zs.indexOf(z))], label, () => {
     Object.assign(zone.chordSet, change);
+    also?.();
     const src = line ? lineOf(line) : null;
     for (const [z, p] of redo) if (p && line && src && src.length === p.length) renderLoop(z, src, p, leadOf(line), z.looper.anchor);
   });
+}
+
+/**
+ * Reset: the zone back to its style's settings and swing (this zone only; Sustain, Licks and Other
+ * chords kept, as a style pick keeps the first two), one undo step; its loop made of chords played
+ * anew, and new chords for the line when it chooses them and its Harmony or Chord changes differed
+ */
+function resetToStyle(zone: Zone): void {
+  const st = styleById(zone.chordSet.style);
+  if (!st || !zone.chords) return;
+  const s = zone.chordSet;
+  const want: ChordSettings = { ...styleSettings(st, zone.chords.part), sustain: s.sustain, licks: s.licks, seed: s.seed };
+  setSettings(zone, want, `Reset to ${st.name}`, () => (zone.swingAmount = st.swing ?? 0));
 }
 
 /**
@@ -1645,6 +1668,10 @@ function initBlockEvents(): void {
     }
     if (t.closest('.cb-another')) {
       setSettings(zone, { seed: (zone.chordSet.seed % 9973) + 1 }, 'Other Chords');
+      return;
+    }
+    if (t.closest('.cb-reset')) {
+      resetToStyle(zone);
       return;
     }
     if (t.closest('.cb-best')) {
