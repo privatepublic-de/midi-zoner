@@ -7233,9 +7233,23 @@ body.minimized .zone .mini-lane {
   &.along {
     color: var(--text-base-color);
   }
-  /* playing along, but waiting while the loop plays */
+  /* playing along: the switches' light, lit (Nov 25, the user's pick from mocks) */
+  > .lt-led {
+    flex: none;
+    width: 7px;
+    height: 7px;
+    margin-right: 5px;
+    border-radius: 50%;
+    background: var(--live);
+    box-shadow: 0 0 5px var(--live);
+  }
+  /* playing along, but waiting while the loop plays: the light dims */
   &.along.waits {
     color: var(--slate-dim);
+    > .lt-led {
+      opacity: 0.4;
+      box-shadow: none;
+    }
   }
   &.recording {
     padding-right: 6px;
