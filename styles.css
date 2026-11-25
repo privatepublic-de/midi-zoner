@@ -4288,7 +4288,7 @@ input[type='range'] {
 #contextmenu.takes-menu {
   display: grid;
   /* the last column takes what's left, so the times end at the menu's right edge */
-  grid-template-columns: 1em max-content 96px max-content 1fr;
+  grid-template-columns: 1em max-content 96px max-content 1fr 16px;
   column-gap: 12px;
   width: auto;
   min-width: 200px;
@@ -4329,6 +4329,18 @@ input[type='range'] {
   }
   li.take-row:hover .tk-when {
     color: inherit;
+  }
+  /* a row's bin (Delete that take): only on the row pointed at, red when pointed at itself */
+  .tk-del {
+    font-size: 16px;
+    visibility: hidden;
+    cursor: pointer;
+  }
+  li.take-row:hover .tk-del {
+    visibility: visible;
+  }
+  li.take-row .tk-del:hover {
+    color: var(--danger);
   }
 }
 

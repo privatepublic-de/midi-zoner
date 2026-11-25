@@ -2315,12 +2315,14 @@ function recordedAt(take: Take): string {
 }
 
 /**
- * The take menu: every take of the zone, newest first; a click shows it. From a card's plate
- * (`index`: the zone's) also Play along and Delete for the shown take
+ * The take menu: every take of the zone, newest first; a click shows it, the bin on a row deletes
+ * that take (Nov 25, the user's ask; shown on the row pointed at, not while running). From a
+ * card's plate (`fromCard`) also Play along for the shown take
  */
-function openTakeMenu(zone: Zone, anchor: HTMLElement, index = -1): void {
+function openTakeMenu(zone: Zone, anchor: HTMLElement, fromCard = false): void {
   const menu = document.getElementById('contextmenu');
-  if (!menu) return;
+  const index = getZones().indexOf(zone);
+  if (!menu || index < 0) return;
   const list = takeStore.of(zone.id);
   const shown = takeStore.shownTake(zone.id);
   menu.classList.remove('cc-presets-menu');
@@ -2337,44 +2339,43 @@ function openTakeMenu(zone: Zone, anchor: HTMLElement, index = -1): void {
           `<li class="take-row" data-take-index="${i}"${take.at ? ` title="Recorded ${recordedAt(take)}"` : ''}>` +
           `<i class="material-icons">${take === shown ? 'check' : ''}</i>` +
           `<span>Take ${i + 1}</span><canvas class="tk-preview"></canvas><span class="tk-len">${Take.lengthLabel(take.length, takeMeter(take))}</span>` +
-          `<span class="tk-when">${recordedWhen(take, now)}</span></li>`
+          `<span class="tk-when">${recordedWhen(take, now)}</span>` +
+          (timeline.running ? '' : `<i class="material-icons tk-del" title="Delete Take ${i + 1} (⌘Z brings it back)">delete</i>`) +
+          '</li>'
       )
       .join('');
-  if (index >= 0 && shown) {
-    const n = list.indexOf(shown) + 1;
+  if (fromCard && shown && !zone.chords) {
     const along = zone.playingTake === shown;
+    // a switch for the checked take (Nov 25, the user's ask): while on, choosing a take moves it;
+    // the menu stays open, its check follows
     menu.innerHTML +=
       '<hr/>' +
-      // a switch for the checked take (Nov 25, the user's ask): while on, choosing a take moves it
-      (zone.chords
-        ? ''
-        : `<li class="take-act" data-take-act="along" title="Play the checked take along from bar 1 of every run, as if played (chords follow it); choosing another take plays that one along">` +
-          `<i class="material-icons">${along ? 'check' : ''}</i><span>Play along</span></li>`) +
-      `<li data-take-act="delete" class="take-act${timeline.running ? ' disabled" title="Takes can be deleted once stopped' : ''}"><i class="material-icons"></i><span>Delete Take ${n}</span></li>`;
-    menu.querySelectorAll<HTMLElement>('[data-take-act]').forEach((li) =>
-      li.addEventListener('click', (e) => {
-        e.stopPropagation();
-        const take = takeStore.shownTake(zone.id);
-        const along = li.dataset['takeAct'] === 'along';
-        // the menu stays open for managing takes (Nov 25, the user's ask): Play along's check
-        // follows, a delete rebuilds it on the take shown next
-        if (!take || (!along && timeline.running)) window.dispatchEvent(new CustomEvent('closeContextMenu'));
-        if (!take) return;
-        if (along) {
-          const on = zone.playingTake !== take;
-          commit(index, on ? 'Play Along On' : 'Play Along Off', () => zone.setPlayTake(on ? take.id : null));
-          chordsTakeAlongChanged(zone);
-          li.querySelector('.material-icons')!.textContent = on ? 'check' : '';
-        } else if (!timeline.running) {
-          deleteTake(index, take);
-          clearCapture();
-          if (takeStore.of(zone.id).length && anchor.isConnected) openTakeMenu(zone, anchor, index);
-          else window.dispatchEvent(new CustomEvent('closeContextMenu'));
-        }
-        invalidate();
-      })
-    );
+      `<li class="take-act" data-take-act="along" title="Play the checked take along from bar 1 of every run, as if played (chords follow it); choosing another take plays that one along">` +
+      `<i class="material-icons">${along ? 'check' : ''}</i><span>Play along</span></li>`;
+    menu.querySelector<HTMLElement>('[data-take-act=along]')!.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const take = takeStore.shownTake(zone.id);
+      if (!take) return window.dispatchEvent(new CustomEvent('closeContextMenu'));
+      const on = zone.playingTake !== take;
+      commit(index, on ? 'Play Along On' : 'Play Along Off', () => zone.setPlayTake(on ? take.id : null));
+      chordsTakeAlongChanged(zone);
+      (e.currentTarget as HTMLElement).querySelector('.material-icons')!.textContent = on ? 'check' : '';
+      invalidate();
+    });
   }
+  // a row's bin: that take goes, the menu stays open, rebuilt (closed when none is left)
+  menu.querySelectorAll<HTMLElement>('.tk-del').forEach((bin) =>
+    bin.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const take = list[Number(bin.closest<HTMLElement>('[data-take-index]')!.dataset['takeIndex'])];
+      if (!take || timeline.running) return;
+      deleteTake(index, take);
+      clearCapture();
+      if (takeStore.of(zone.id).length && anchor.isConnected) openTakeMenu(zone, anchor, fromCard);
+      else window.dispatchEvent(new CustomEvent('closeContextMenu'));
+      invalidate();
+    })
+  );
   menu.querySelectorAll('[data-take-index]').forEach((li) =>
     li.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2968,7 +2969,7 @@ function initTrackView(
     const zone = getZones()[index];
     if (!plate || !zone || plate.classList.contains('recording') || !takeStore.of(zone.id).length) return;
     ev.stopPropagation();
-    openTakeMenu(zone, plate, index);
+    openTakeMenu(zone, plate, true);
   });
 
   zonesEl.addEventListener('mousedown', (ev) => {
