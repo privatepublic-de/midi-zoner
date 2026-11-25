@@ -36,6 +36,7 @@ export interface ChordSettings {
   subs: number; // chords, 1: jazz substitutes (tritone substitutes, related ii chords)
   pedal: number; // bass, 1: the key's tonic held under the chords (a pedal point)
   wait: number; // 1: while the line rests the chords and bass wait for it (play on looser); 0: play on as before
+  licks: number; // 0 never … 1 often: licks of the line answered in its rests and riffs doubled (licks.ts), live only
   seed: number; // 0 = the best ("Other chords" counts up)
   /** the style it was set from (chord-styles.ts; '' none) */
   style: string;
@@ -61,6 +62,7 @@ export const DEFAULT_CHORD_SETTINGS: ChordSettings = {
   subs: 0,
   pedal: 0,
   wait: 1,
+  licks: 0,
   seed: 0,
   style: ''
 };
@@ -102,6 +104,7 @@ export function chordSettingsFrom(x: unknown): ChordSettings {
     subs: o.subs === 1 ? 1 : 0,
     pedal: o.pedal === 1 ? 1 : 0,
     wait: o.wait === 0 ? 0 : 1,
+    licks: clamp01(o.licks, d.licks),
     seed,
     style: typeof o.style === 'string' && /^[a-z]{1,16}$/.test(o.style) ? o.style : ''
   };
@@ -185,6 +188,7 @@ export function harmonyOptions(s: ChordSettings): HarmonyOptions {
     subs: s.subs === 1,
     pedal: s.pedal === 1,
     wait: s.wait !== 0,
+    licks: s.licks,
     seed: s.seed
   };
 }

@@ -116,6 +116,9 @@ export interface HarmonyOptions {
   sustain?: number;
   /** live: false = the combo doesn't wait while the line rests (no vamp loosened and thinned) */
   wait?: boolean;
+  /** live: 0 never … 1 often, licks of the line answered and riffs doubled in the follower's register (licks.ts) */
+  licks?: number;
+  /** live: the licks' quantize grid (ticks, 0 = as played) */
   /** live: chords kept, per segment (null: free to choose) */
   frozen?: (Chord | null)[];
   /** chord hints per segment (the line zone's sequence with Chord hints on): fixed where a hint starts, leant on over the rest of it */

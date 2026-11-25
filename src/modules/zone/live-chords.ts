@@ -62,6 +62,7 @@ import {
   spanPedal,
   PedalChange
 } from './harmonize';
+import { LickNote, LickMove, phraseBefore, riffOf, lickHash, lickRoll, answerChance, riffChance, oneLine, toRegister, oneVoice, answerShift, softened, lickMove, moved, fitNote, isStrong } from './licks';
 
 /** A note of the line, at song positions; `held`: still down */
 export interface HeardNote {
@@ -94,6 +95,15 @@ interface Event {
   /** the follower's id */
   f: string;
   token: number;
+  /** an answer's note: which answer (fitted to the chord as it plays), and whether it's strong */
+  lk?: number;
+  st?: boolean;
+  /** a lick's note: which lick (a bass plays a few of each) */
+  lq?: number;
+  /** a chords zone's lick note: how much louder than the lick's average it was played (half of it, velocity) */
+  rel?: number;
+  /** a chords zone's answer: a hit of the chord sounding then, this long (ticks), in the phrase's rhythm */
+  hit?: number;
 }
 
 /** What one follower is playing */
@@ -107,7 +117,47 @@ interface Voice {
   spanTokens: Set<number>;
   /** the sustain pedal is down */
   pedal: boolean;
+  /** a bass zone's voice */
+  bass: boolean;
+  /** where the current chord's first hit comes in (song ticks): kept under a lick */
+  spanFirst: number;
+  /** licks taken up (licks.ts): where they play (song ticks), their notes' tokens (a chord change doesn't cut them) */
+  licks: { from: number; to: number }[];
+  lickTokens: Set<number>;
+  /** a riff joined is scheduled up to here (song ticks) */
+  riffUntil: number;
+  /** where its own part last struck a note (song ticks), and how loud */
+  ownAt: number;
+  ownV: number;
+  /** where a chords zone's answer last struck (song ticks) */
+  hitAt: number;
+  /** a bass: lick → how many of its notes it played */
+  lickCount: Map<number, number>;
 }
+
+/** A bass plays at most this many notes of a lick, in the gaps of its own line */
+const BASS_LICK_NOTES = 3;
+/** A bass's fill: room after its own note struck, and before its next one (ticks) */
+const BASS_FILL_AFTER = PPQ / 2;
+const BASS_FILL_ROOM = PPQ / 6;
+/** A chords zone's rhythmic answer: hits at least an 8th apart, at most this many, as long as this (ticks); over the chords' own level (velocity) */
+const CHORD_ANSWER_HITS = 6;
+const CHORD_HIT_MIN = PPQ / 4;
+const CHORD_HIT_MAX = (PPQ * 3) / 4;
+const CHORD_LICK_OVER = 4;
+/** Its hits are pulled this far towards 8th triplets (ticks; 8 at 24 PPQ) */
+const CHORD_HIT_GRID = PPQ / 3;
+const CHORD_HIT_PULL = 0.5;
+/** Hits count as an 8th apart this much early (loosely played 8ths) */
+const RIFF_LOOSE = 3;
+/** The chord's first hit under an answer this much softer */
+const CHORD_UNDER_LICK = 0.9;
+
+/** Ticks before a bar line that belong to the round after it (riffs) */
+const EARLY_RIFF = 3;
+
+/** The bass's range for licks (as bassLine()'s, E1–E3) */
+const LICK_BASS = { centre: 40, low: 28, high: 52 };
 
 const WINDOW_BARS = 8;
 /** How far back the line is listened to (bars), and that in ticks for the longest meter (32/4) */
@@ -219,6 +269,16 @@ export class LiveChords {
   finished = false;
   /** waiting: the vamp's chord at the last beat (what plays may stray from it) */
   private vamp: Chord | null = null;
+  /** licks: phrases of the line ending up to here have been answered or let go (song ticks) */
+  private answeredUpTo = -Infinity;
+  /** licks: the line plays a riff up to here (no answers in its gaps) */
+  private riffSeen = -Infinity;
+  /** licks: an answer under way (it yields when the line plays again after `since`) */
+  private answer: { f: string; since: number; span: { from: number; to: number }; tokens: Set<number> } | null = null;
+  /** answers under way: the chord under their call, and their move once their first note played */
+  private answers = new Map<number, { src: Chord | null; move: LickMove | null }>();
+  private answerId = 0;
+  private lickSerial = 0;
 
   /**
    * Called on every clock tick while running with the zones following the line (the first one's
@@ -259,8 +319,15 @@ export class LiveChords {
       const keep = seg.t - WINDOW_BARS * bar;
       for (const [t, h] of this.hintsSeen) if (h.end < keep) this.hintsSeen.delete(t);
       this.hints = [...this.hintsSeen.values()];
-      changed = this.decide(seg, segs, pos, heard(), ahead?.() ?? null, o, followers, meter) || changed;
+      const played = heard();
+      changed = this.decide(seg, segs, pos, played, ahead?.() ?? null, o, followers, meter) || changed;
+      this.takeUp(seg, pos, played, followers, meter);
+    } else if (pos % (PPQ / 2) === 0 && !this.answer && followers.some((f) => (f.o.licks ?? 0) > 0)) {
+      // between the beats a phrase can be answered too (on the 8th): it may start a bar after its own start
+      this.takeUp(null, pos, heard(), followers, meter);
     }
+    // an answer yields to the line coming back (checked on every tick until it starts, then every 16th)
+    if (this.answer && (pos <= this.answer.span.from || pos % (PPQ / 4) === 0)) this.yieldAnswer(pos, heard);
     if (this.check && pos >= this.check.at) {
       const c = this.check;
       this.check = null;
@@ -306,6 +373,10 @@ export class LiveChords {
     this.finished = false;
     this.hintsSeen.clear();
     this.hints = [];
+    this.answeredUpTo = -Infinity;
+    this.riffSeen = -Infinity;
+    this.answer = null;
+    this.answers.clear();
   }
 
   /**
@@ -330,6 +401,11 @@ export class LiveChords {
     // the final chord rings a bar, at least four beats
     this.ending = { at, dominant, final: at + bar, end: at + bar + Math.max(bar, 4 * PPQ), open };
     this.check = null;
+    // licks taken up stop where the cadence starts
+    for (const v of this.voices.values()) {
+      this.queue = this.queue.filter((e) => !(e.on && e.at >= at && v.lickTokens.has(e.token)));
+      v.licks = v.licks.filter((l) => l.from < at).map((l) => ({ from: l.from, to: Math.min(l.to, at) }));
+    }
     this.waiting = 0;
     return at + bar;
   }
@@ -414,6 +490,10 @@ export class LiveChords {
     this.lastSound = null;
     this.waiting = 0;
     this.vamp = null;
+    this.answeredUpTo = -Infinity;
+    this.riffSeen = -Infinity;
+    this.answer = null;
+    this.answers.clear();
   }
 
   /** The log is in time order (beats are logged as they come; Start and arrangement switches clear it) */
@@ -800,11 +880,7 @@ export class LiveChords {
     continuing: boolean,
     as: { o?: HarmonyOptions; next?: number | null; louder?: number } = {}
   ): void {
-    let v = this.voices.get(f.id);
-    if (!v) {
-      v = { out: f.out, voicing: null, lastBass: null, sounding: new Map(), spanTokens: new Set(), pedal: false };
-      this.voices.set(f.id, v);
-    }
+    const v = this.voiceOf(f);
     const bar = segs[0].bar;
     const w = this.waiting;
     const o = as.o ?? (w ? this.looser(f, bar) : f.o);
@@ -833,6 +909,15 @@ export class LiveChords {
     // the sustain pedal as worked over these notes; switched off (or nothing to pedal): it lifts
     let pedal = f.part === 'chords' ? spanPedal(notes, span, o.sustain ?? 0, meter) : [];
     if (!pedal.length && v.pedal) pedal = [{ t: first - 0.5, down: false }];
+    // a lick taken up plays over this span: the bass leaves it the room, the chords keep their first hit, the pedal is up
+    const under = v.licks.filter((l) => l.to > span.t && l.from < span.end);
+    if (under.length) {
+      const inLick = (t: number) => under.some((l) => t >= l.from - 0.5 && t < l.to);
+      pedal = pedal.filter((c) => !inLick(c.t));
+      for (const l of under) if (l.from >= first) pedal.push({ t: l.from - 0.5, down: false });
+      pedal.sort((a, b) => a.t - b.t);
+    }
+    if (!continuing || style !== 0 || f.part !== 'chords') v.spanFirst = first;
     if (continuing && style === 0 && f.part === 'chords') {
       // a held chord going on into the next bar: its notes keep sounding, held to the new end
       const keep = new Set(notes.filter((n) => n.t === first && v!.sounding.has(n.n)).map((n) => n.n));
@@ -917,6 +1002,173 @@ export class LiveChords {
       .map((n) => soft(n, 0.35));
   }
 
+  private voiceOf(f: Follower): Voice {
+    let v = this.voices.get(f.id);
+    if (!v) {
+      v = { out: f.out, bass: f.part === 'bass', voicing: null, lastBass: null, sounding: new Map(), spanTokens: new Set(), pedal: false, spanFirst: -Infinity, licks: [], lickTokens: new Set(), riffUntil: -Infinity, ownAt: -Infinity, ownV: 80, hitAt: -Infinity, lickCount: new Map() };
+      this.voices.set(f.id, v);
+    }
+    return v;
+  }
+
+  // ------------------------------------------------------------------ licks taken up
+
+  /**
+   * On each beat: a riff the line plays again (checked on a bar's 1) is joined by the followers whose
+   * roll says so, from now on for one more round; else a phrase the line just closed with a rest is
+   * answered by one of them, a whole number of bars later (licks.ts)
+   */
+  private takeUp(seg: Segment | null, now: number, played: HeardNote[], followers: Follower[], meter: Meter): void {
+    const takers = followers.filter((f) => (f.o.licks ?? 0) > 0);
+    if (!takers.length || !this.key || this.finished || this.ending) return;
+    const bar = barTicks(meter);
+    if (seg?.beat === 0) {
+      for (const period of [bar, 2 * bar]) {
+        // a downbeat played a little early belongs to its round; a bass doubles a riff, the chords
+        // play along with a rhythm that came back (the pitches may change)
+        const riff = riffOf(played, now - EARLY_RIFF, period);
+        const beat = riffOf(played, now - EARLY_RIFF, period, true);
+        if (!riff && !(beat && takers.some((f) => f.part === 'chords'))) continue;
+        this.riffSeen = now + period;
+        followers.forEach((f, i) => {
+          const figure = f.part === 'bass' ? riff : beat;
+          if (!takers.includes(f) || !figure) return;
+          // (the rhythm's roll leaves the pitches out: a figure played with other notes rolls the same)
+          const hash = lickHash(f.part === 'bass' ? figure : figure.map((x) => ({ ...x, n: 0 })), bar, 0);
+          const v = this.voiceOf(f);
+          // once joined it stays with the riff while it goes on
+          const joined = v.riffUntil >= now - PPQ;
+          if (!joined && lickRoll(hash, 1 + i) >= riffChance(f.o.licks ?? 0)) return;
+          const from = Math.max(now, v.riffUntil);
+          // (an early note of this round, already past, comes in now)
+          const next = figure.map((x) => ({ ...x, t: Math.max(now, x.t + period) }));
+          this.lick(f, next, now, bar, from);
+          v.riffUntil = now + period;
+        });
+        break;
+      }
+    }
+    // one answer at a time (the one under way keeps its yield)
+    if (now < this.riffSeen || this.answer) return;
+    const ph = phraseBefore(played, now, bar, this.answeredUpTo);
+    if (!ph) return;
+    this.answeredUpTo = ph.end;
+    const hash = lickHash(ph.notes, bar, 0);
+    const cands = followers.filter((f, i) => takers.includes(f) && lickRoll(hash, 10 + i) < answerChance(f.o.licks ?? 0));
+    if (!cands.length) return;
+    const f = cands[Math.min(cands.length - 1, Math.floor(lickRoll(hash, 50) * cands.length))];
+    // a 16th's room at least: the line coming back on the beat (a little late) is heard before the answer starts
+    const shift = answerShift(ph.start, ph.end, now + PPQ / 4, bar);
+    const id = ++this.answerId;
+    this.answers.set(id, { src: this.chordAt(ph.start), move: null });
+    if (this.answers.size > 16) this.answers.delete(this.answers.keys().next().value!);
+    const taken = this.lick(f, ph.notes.map((x) => ({ ...x, t: x.t + shift })), now, bar, now, id);
+    if (taken) this.answer = { f: f.id, since: now, ...taken };
+  }
+
+  /** The line plays again while an answer is under way: the answer's notes still to come go, its follower plays on as before */
+  private yieldAnswer(pos: number, heard: () => HeardNote[]): void {
+    const a = this.answer!;
+    const v = this.voices.get(a.f);
+    const lick = v?.licks.find((l) => l === a.span);
+    if (!v || !lick || pos >= lick.to) {
+      this.answer = null;
+      return;
+    }
+    if (!heard().some((h) => h.s >= a.since && h.s <= pos)) return;
+    this.queue = this.queue.filter((e) => !(e.on && a.tokens.has(e.token)));
+    lick.to = Math.max(lick.from, pos);
+    this.answer = null;
+  }
+
+  /** A lick (song ticks) played by a follower in its register, quantized; what it plays there makes room. Its tokens, or null when nothing came of it */
+  private lick(f: Follower, notes: LickNote[], now: number, bar: number, after = now, answer = 0): { span: { from: number; to: number }; tokens: Set<number> } | null {
+    const bass = f.part === 'bass';
+    let line = oneLine(notes, bass);
+    // a bass in its register (the whole lick, then only what is still to come: a riff's two bars stay in one octave)
+    if (bass) line = toRegister(line, LICK_BASS.centre, LICK_BASS.low, LICK_BASS.high);
+    line = oneVoice(line).filter((x) => x.t >= Math.max(now, after) - 0.5);
+    // a bass's fill a little under the line; the chords answer with the phrase's rhythm (`chordHits()`)
+    if (bass) line = softened(line);
+    else line = chordHits(line, bar, answer ? CHORD_HIT_PULL : 0);
+    const mean = line.reduce((a, x) => a + x.v, 0) / Math.max(1, line.length);
+    if (line.length < 2) return null;
+    const v = this.voiceOf(f);
+    const from = line[0].t;
+    const to = Math.max(...line.map((x) => x.t + x.d));
+    v.licks = v.licks.filter((l) => l.to > now - PPQ * 8);
+    const lickSpan = { from, to };
+    v.licks.push(lickSpan);
+    // what it was going to play there makes room as it comes (`underLick()` in fire(), so an answer
+    // yielding gives it back): the bass's notes, the chords' after their first hit, the pedal lifts
+    if (!bass) this.queue.push({ at: from - 0.5, on: false, n: PEDAL, v: 0, f: f.id, token: ++this.token });
+    const tokens = new Set<number>();
+    const lq = ++this.lickSerial;
+    for (const x of line) {
+      const token = ++this.token;
+      v.lickTokens.add(token);
+      tokens.add(token);
+      if (!bass) {
+        // its notes are the chord's as it comes, their note-offs queued then
+        this.queue.push({ at: x.t, on: true, n: 0, v: x.v, f: f.id, token, lq, rel: Math.round((x.v - mean) / 2), hit: x.d });
+        continue;
+      }
+      this.queue.push({ at: x.t, on: true, n: x.n, v: x.v, f: f.id, token, lq, ...(answer ? { lk: answer, st: isStrong(x.t, x.d) } : {}) });
+      this.queue.push({ at: x.t + x.d, on: false, n: x.n, v: 0, f: f.id, token });
+    }
+    return { span: lickSpan, tokens };
+  }
+
+  /** The chord played on the beat at or before `t` (the log), null when none was */
+  private chordAt(t: number): Chord | null {
+    let found: Chord | null = null;
+    for (const [at, c] of this.log) {
+      if (at > t) break;
+      found = c;
+    }
+    return found;
+  }
+
+  /**
+   * An answer's note as it comes: moved with the chords since its call (the first note decides the
+   * move for the whole answer, so it keeps its shape), then fitted to the chord sounding; its note-off
+   * follows it
+   */
+  private fitAnswer(e: Event, due: Event[]): void {
+    const a = this.answers.get(e.lk!);
+    if (!a || !this.key) return;
+    a.move ??= lickMove(a.src, this.chord, this.key);
+    const n = Math.max(0, Math.min(127, fitNote(moved(e.n, a.move, this.key), this.chord, this.key, !!e.st)));
+    if (n === e.n) return;
+    const off = this.queue.find((x) => !x.on && x.token === e.token) ?? due.find((x) => !x.on && x.token === e.token);
+    if (off) off.n = n;
+    e.n = n;
+  }
+
+  /** An event of a follower's own part that a lick playing then leaves out (bass notes, the chords' after their first hit, pedal downs) */
+  private underLick(v: Voice, e: Event, bass: boolean): boolean {
+    if (!e.on || !v.licks.length || !v.spanTokens.has(e.token)) return false;
+    if (!v.licks.some((l) => e.at >= l.from - 0.5 && e.at < l.to)) return false;
+    return e.n === PEDAL || (!bass && e.at >= v.spanFirst + PPQ / 4);
+  }
+
+  /**
+   * A bass's lick note: played only in a gap of its own line (its own note struck half a beat ago or
+   * more, its next one at least a 16th triplet away, ending there), and a few of each lick
+   */
+  private bassFill(v: Voice, e: Event, due: Event[]): boolean {
+    const played = v.lickCount.get(e.lq!) ?? 0;
+    if (played >= BASS_LICK_NOTES || e.at < v.ownAt + BASS_FILL_AFTER) return false;
+    const own = (x: Event) => x.on && x.n !== PEDAL && v.spanTokens.has(x.token) && x.at > e.at - 0.5;
+    const next = Math.min(Infinity, ...this.queue.filter((x) => x.f === e.f && own(x)).map((x) => x.at), ...due.filter((x) => x.f === e.f && own(x)).map((x) => x.at));
+    if (next - e.at < BASS_FILL_ROOM) return false;
+    const off = this.queue.find((x) => !x.on && x.token === e.token) ?? due.find((x) => !x.on && x.token === e.token);
+    if (off && off.at > next - 0.5) off.at = next - 0.5;
+    v.lickCount.set(e.lq!, played + 1);
+    if (v.lickCount.size > 16) v.lickCount.delete(v.lickCount.keys().next().value!);
+    return true;
+  }
+
   private schedule(f: string, v: Voice, n: LineNote): void {
     const token = ++this.token;
     v.spanTokens.add(token);
@@ -940,19 +1192,77 @@ export class LiveChords {
       const v = this.voices.get(e.f);
       if (!v) continue;
       const delay = Math.max(0, e.at - pos);
+      if (this.underLick(v, e, v.bass)) continue;
       if (e.n === PEDAL) {
         if (v.pedal !== e.on) send(v.out, e.on, PEDAL, e.v, delay);
         v.pedal = e.on;
+      } else if (e.hit) {
+        // the chords' answer: the chord sounding, voiced as they play it, in the phrase's rhythm
+        v.lickTokens.delete(e.token);
+        // the chord struck just now is that hit (no flam)
+        if (!v.voicing || e.at - v.ownAt < PPQ / 4) continue;
+        v.hitAt = e.at;
+        const vel = Math.max(30, Math.min(124, v.ownV + CHORD_LICK_OVER + (e.rel ?? 0)));
+        for (const n of v.voicing) {
+          const token = ++this.token;
+          v.lickTokens.add(token);
+          if (v.sounding.has(n)) send(v.out, false, n, 0, delay);
+          send(v.out, true, n, vel, delay);
+          v.sounding.set(n, token);
+          this.queue.push({ at: e.at + e.hit, on: false, n, v: 0, f: e.f, token });
+        }
       } else if (e.on) {
+        const lick = v.lickTokens.has(e.token);
+        let vel = e.v;
+        if (lick && v.bass && !this.bassFill(v, e, due)) {
+          v.lickTokens.delete(e.token);
+          continue;
+        }
+        if (e.lk) this.fitAnswer(e, due);
+        // (an answer's hit just struck is this one)
+        if (!lick && !v.bass && e.at - v.hitAt < PPQ / 4) continue;
+        if (!lick) {
+          // the chords' hit under a lick steps back
+          if (!v.bass && v.licks.some((l) => e.at >= l.from - 0.5 && e.at < l.to)) vel = Math.max(30, Math.round(vel * CHORD_UNDER_LICK));
+          else v.ownV = e.v;
+          v.ownAt = e.at;
+        }
+        // a bass is one voice: what rings ends where its lick fill or its own next note comes in
+        if (v.bass)
+          for (const [n, token] of v.sounding) {
+            send(v.out, false, n, 0, delay);
+            v.sounding.delete(n);
+            v.lickTokens.delete(token);
+          }
         if (v.sounding.has(e.n)) send(v.out, false, e.n, 0, delay);
-        send(v.out, true, e.n, e.v, delay);
+        send(v.out, true, e.n, vel, delay);
         v.sounding.set(e.n, e.token);
-      } else if (v.sounding.get(e.n) === e.token) {
-        send(v.out, false, e.n, 0, delay);
-        v.sounding.delete(e.n);
+      } else {
+        if (v.sounding.get(e.n) === e.token) {
+          send(v.out, false, e.n, 0, delay);
+          v.sounding.delete(e.n);
+        }
+        v.lickTokens.delete(e.token);
       }
     }
   }
+}
+
+/** A chords zone's answer: the phrase's rhythm, pulled towards triplets, as hits at least an 8th apart (the first of close ones), a few, short to a dotted 8th */
+function chordHits(notes: LickNote[], bar: number, pull: number): LickNote[] {
+  // an answer pulled part of the way towards 8th triplets (from the bar's 1): a triplet feel, the line's own
+  // timing still in it; playing along with you, as you play it
+  const line = notes.map((x) => {
+    const b = Math.floor(x.t / bar) * bar;
+    const g = b + Math.round((x.t - b) / CHORD_HIT_GRID) * CHORD_HIT_GRID;
+    return { ...x, t: x.t + (g - x.t) * pull };
+  });
+  const kept: LickNote[] = [];
+  for (const x of line) if (!kept.length || x.t - kept[kept.length - 1].t >= PPQ / 2 - RIFF_LOOSE) kept.push(x);
+  return kept.slice(0, CHORD_ANSWER_HITS).map((x, i, a) => {
+    const room = a[i + 1] ? a[i + 1].t - x.t - 1 : Infinity;
+    return { ...x, d: Math.max(3, Math.min(room, Math.max(CHORD_HIT_MIN, Math.min(CHORD_HIT_MAX, x.d)))) };
+  });
 }
 
 /** The beats of bar `bar` (song ticks) */

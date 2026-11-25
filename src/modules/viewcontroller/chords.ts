@@ -1030,7 +1030,16 @@ const MORE: Record<ChordPart, SliderSpec[]> = {
   ]
 };
 
-const MIDDLE: Partial<Record<keyof ChordSettings, number>> = { length: 0.5, accents: 0.5, tensions: 0.5, register: 0, harmony: 0.3, colour: 0.4, bass: 0.5, vary: 0, changes: 0.5, unfold: 0, sync: 0, bark: 0 };
+/** Licks taken up: how often (a group of its own under More, both parts) */
+const LICKS_SLIDER: SliderSpec = {
+  k: 'licks',
+  label: 'Repeat',
+  left: 'Never',
+  right: 'Often',
+  title: 'Answers the zone it follows: a phrase you end with a rest is answered in the rest, the same place in the bar a bar later (it stops when you play again). A bass takes a few of its notes, moved with the chords, into the gaps of its own line, and from about a third up doubles a riff you play again; chords answer with the phrase’s rhythm as chord hits, with a little triplet feel, and from about a third up strike along with a rhythm you play again. Live only: a chord loop kept with Rec has chords only (double-click: never)'
+};
+
+const MIDDLE: Partial<Record<keyof ChordSettings, number>> = { licks: 0, length: 0.5, accents: 0.5, tensions: 0.5, register: 0, harmony: 0.3, colour: 0.4, bass: 0.5, vary: 0, changes: 0.5, unfold: 0, sync: 0, bark: 0 };
 
 /** The zone's block and, while the Chords sheet shows the zone, the sheet's */
 function blocksOf(zone: Zone): HTMLElement[] {
@@ -1207,6 +1216,7 @@ function blockHTML(zone: Zone): string {
     part === 'chords'
       ? slider(row('changes')) + bluesRow + slider(row('register')) + slider(row('tensions'))
       : slider(row('harmony')) + slider(row('changes'));
+  const licksGroup = `<div class="cb-head">Licks</div>${slider(LICKS_SLIDER)}`;
   const actions = `<span class="cb-actions">
         ${line ? '<a class="cb-text cb-startover" title="Clear the key and chords heard and listen anew, for every chords and bass zone following the same zone; chord loops playing there are switched off (kept)">Clear</a>' : ''}
         ${waitRow}
@@ -1231,7 +1241,7 @@ function blockHTML(zone: Zone): string {
     <div class="cb-pads">${pads}</div>
     <div class="cb-more">
       <div class="cb-group"><div class="cb-head">How it plays</div>${feel}</div>
-      ${chordsGroup ? `<div class="cb-group"><div class="cb-head">Which chords</div>${chordsGroup}</div>` : ''}
+      <div class="cb-group">${chordsGroup ? `<div class="cb-head">Which chords</div>${chordsGroup}` : ''}${licksGroup}</div>
     </div>
     <div class="cb-foot">${actions}</div>`;
 }
@@ -1254,7 +1264,7 @@ function setSettings(zone: Zone, change: Partial<ChordSettings>, label = 'Chords
   // the bass's pedal decides whether the chords leave out their roots: their loops are played anew too
   const chordsToo = line && 'pedal' in change && change.pedal !== zone.chordSet.pedal ? followersOf(line).filter((z) => z !== zone && z.chords!.part === 'chords' && planOf(z)) : [];
   // When you rest is live only: loops made of chords stay as they are
-  const liveOnly = Object.keys(change).every((k) => k === 'wait');
+  const liveOnly = Object.keys(change).every((k) => k === 'wait' || k === 'licks');
   const redo: [Zone, ChordPlan | null][] = liveOnly ? [] : [[zone, plan], ...chordsToo.map((z): [Zone, ChordPlan | null] => [z, planOf(z)])];
   hooks.commit([index, ...chordsToo.map((z) => zs.indexOf(z))], label, () => {
     Object.assign(zone.chordSet, change);
@@ -1293,7 +1303,7 @@ function applyStyle(zone: Zone, id: string): void {
     `Style: ${style.name}`,
     () => {
       for (const z of targets) {
-        z.chordSet = { ...styleSettings(style, z.chords!.part), sustain: z.chordSet.sustain };
+        z.chordSet = { ...styleSettings(style, z.chords!.part), sustain: z.chordSet.sustain, licks: z.chordSet.licks };
         z.swingAmount = style.swing ?? 0;
       }
       const src = line && lineOf(line);

@@ -7822,6 +7822,10 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
   color: var(--slate-dim);
   font-size: 12px;
 }
+/* a second group in the same column (Licks under Which chords) */
+.chords-block .cb-head:not(:first-child) {
+  margin-top: 8px;
+}
 .chords-block .cb-sl {
   position: relative;
   display: grid;
@@ -7917,13 +7921,13 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
   }
 }
 /* the Chords sheet: a panel over the cards, one size for every zone and setting (the largest
-   layout, a chords zone choosing the chords: pads and both More groups, 1269px, six rows of How
-   it plays; a few px to spare), so it never jumps */
+   layout, a chords zone choosing the chords: pads and both More columns, 1269px, Which chords and
+   Licks stacked, the tallest; a few px to spare), so it never jumps */
 #chordsSheet {
   inset: 60px auto auto 50%;
   transform: translateX(-50%);
   width: min(1280px, calc(100vw - 48px));
-  height: min(350px, calc(100vh - 84px));
+  height: min(400px, calc(100vh - 84px));
   max-height: calc(100vh - 84px);
   outline: none;
 }
@@ -7990,7 +7994,7 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
 @media (max-width: 1327px) {
   #chordsSheet {
     width: min(750px, calc(100vw - 48px));
-    height: min(560px, calc(100vh - 84px));
+    height: min(600px, calc(100vh - 84px));
   }
   #chordsSheet .chords-block {
     grid-template-columns: auto;
