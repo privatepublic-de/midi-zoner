@@ -396,7 +396,7 @@ function startPlays(zone: Zone): { items: string[]; note: string } {
 
 /**
  * The card's takes (Nov 25, the user's pick from mocks: the row of its own was too loud for what
- * is mostly an archive): a plate at the mini lane's top left, "Take 3/5" (the shown one), with the
+ * is mostly an archive): a plate at the mini lane's top left, "5 takes", or "Take 3" with the
  * switches' green light while it plays along (dim while it waits for the loop; Nov 25, the user's
  * pick: "Take 3 along" read badly); a click opens the take menu with Play along and Delete. While running, once you play, it turns red: "Take n", what you play is kept as that take
  */
@@ -423,12 +423,15 @@ function updateCardTakes(zone: Zone, el: HTMLElement): void {
     plate.title = `What you play in this run is kept as Take ${n}`;
     return;
   }
-  plate.innerHTML = `${along ? '<span class="lt-led"></span>' : ''}Take ${index}/${takes.length}<i class="material-icons">expand_more</i>`;
+  // the take number only where it matters, playing along (Nov 25, the user's call: the chosen take
+  // does nothing on a card otherwise); else how many there are
+  const label = along ? `<span class="lt-led"></span>Take ${index}` : `${takes.length} take${takes.length === 1 ? '' : 's'}`;
+  plate.innerHTML = `${label}<i class="material-icons">expand_more</i>`;
   plate.title = waits
     ? `Take ${index} plays along, but waits while the loop plays (Loop off brings it back). Click: takes, Play along, Delete`
     : along
       ? `Take ${index} plays along from bar 1 of every run. Click: takes, Play along, Delete`
-      : `Takes: what you played, one per Start → Stop. Click: pick one, Play along, Delete`;
+      : `Takes: what you played, one per Start → Stop. Click: choose one to play along, delete`;
 }
 
 /** Song position where a waiting toggle lands: the next bar, beat or 16th after `head` */
