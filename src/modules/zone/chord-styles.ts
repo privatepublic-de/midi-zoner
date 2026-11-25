@@ -17,7 +17,7 @@ export interface ChordStyle {
   swing?: number;
 }
 
-// rhythm: 0 Held, 1 Beats, 2 Pushes, 3 Backbeat, 4 Off-beats, 5 Eighths, 6 Scattered, 7 Comping, 8 Broken. harmony over 0.85: free. colour under 0.1: power chords. accents 0.5 = the rhythm's own strong hits
+// rhythm: 0 Held, 1 Beats, 2 Pushes, 3 Backbeat, 4 Off-beats, 5 Eighths, 6 Scattered, 7 Comping, 8 Broken, 9 Dotted, 10 Strong beats, 11 Sparse. harmony over 0.85: free. colour under 0.1: power chords. accents 0.5 = the rhythm's own strong hits
 export const CHORD_STYLES: ChordStyle[] = [
   {
     id: 'strings',

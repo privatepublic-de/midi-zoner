@@ -18,7 +18,7 @@ import { takeStore } from '../take-store';
 import { timeline, nowTick, NoteHistory } from '../timeline';
 import { escapeHTML, setRangeValue } from '../domutils';
 import { toast } from './toast';
-import { harmonize, progress, segmentsOf, chordName, keyName, RHYTHMS, RHYTHM_ORDER, DOTTED, POWER_BELOW, FREE_FROM, LineNote, Chord, Key, HarmonyOptions, SegmentHint, HintSpan, chordOfNotes, hintsPerSegment, SUSTAINS } from '../zone/harmonize';
+import { harmonize, progress, segmentsOf, chordName, keyName, RHYTHMS, RHYTHM_ORDER, DOTTED, SPARSE, POWER_BELOW, FREE_FROM, LineNote, Chord, Key, HarmonyOptions, SegmentHint, HintSpan, chordOfNotes, hintsPerSegment, SUSTAINS } from '../zone/harmonize';
 import { LiveChords, HeardNote, Follower, Send, heardChords, HEARD_BARS, PEDAL } from '../zone/live-chords';
 import { SUSTAIN } from '../zone/gestures';
 import { ChordPart, ChordPlan, ChordSettings, DEFAULT_CHORD_SETTINGS, harmonyOptions, loopSig } from '../zone/chord-settings';
@@ -1224,7 +1224,7 @@ function blockHTML(zone: Zone): string {
         <option value="">No style</option>${STYLE_GROUPS.map((g) => `<optgroup label="${escapeHTML(g)}">${stylesIn(g).map((st) => `<option value="${st.id}">${escapeHTML(st.name)}</option>`).join('')}</optgroup>`).join('')}
       </select>
       <span class="label cb-gap">Rhythm</span>
-      <select class="cb-rhythm-sel" tabindex="-1" title="How the chords hit">${RHYTHM_ORDER.map((i) => `<option value="${i}"${i === DOTTED ? ' title="Hits on dotted quarters, the bar closed by a shorter group: 3+3+2 8ths in 4/4, 3+3 in 3/4, 3+2+2 in 7/8"' : ''}>${RHYTHMS[i]}</option>`).join('')}</select>
+      <select class="cb-rhythm-sel" tabindex="-1" title="How the chords hit">${RHYTHM_ORDER.map((i) => `<option value="${i}"${i === DOTTED ? ' title="Hits on dotted quarters, the bar closed by a shorter group: 3+3+2 8ths in 4/4, 3+3 in 3/4, 3+2+2 in 7/8"' : i === SPARSE ? ' title="A hit or two a bar, sometimes none, on the beat, off it or a 16th early; a new chord is always struck"' : ''}>${RHYTHMS[i]}</option>`).join('')}</select>
       ${actions}
       <span class="cb-status"></span>
     </div>

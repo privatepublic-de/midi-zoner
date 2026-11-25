@@ -955,13 +955,15 @@ interface Hit {
   v: number;
 }
 
-export const RHYTHMS = ['Held', 'Beats', 'Pushes', 'Backbeat', 'Off-beats', 'Eighths', 'Scattered', 'Comping', 'Broken', 'Dotted', 'Strong beats'] as const;
+export const RHYTHMS = ['Held', 'Beats', 'Pushes', 'Backbeat', 'Off-beats', 'Eighths', 'Scattered', 'Comping', 'Broken', 'Dotted', 'Strong beats', 'Sparse'] as const;
 /** The Broken rhythm's index: chord tones one after another, an 8th each */
 export const BROKEN = 8;
 /** The Dotted rhythm's index: hits on groups of 8ths, 3+3+2 in 4/4 (figureGroups()) */
 export const DOTTED = 9;
+/** The Sparse rhythm's index: a hit or two per bar, anywhere (sparseHits()) */
+export const SPARSE = 11;
 /** The order the Rhythm dropdown lists them: on the beat from held to busy, then off the beat, then free (indices of RHYTHMS; new ones are appended there, saved settings keep theirs) */
-export const RHYTHM_ORDER = [0, 10, 1, 3, 5, 8, 2, 9, 7, 4, 6];
+export const RHYTHM_ORDER = [0, 10, 1, 3, 5, 8, 2, 9, 7, 4, 11, 6];
 
 /** The 8ths of a span, from its start (ticks from the span's start) */
 function eighthsOf(span: { t: number; end: number }, meter: Meter): number[] {
@@ -1041,6 +1043,78 @@ function scatteredHits(span: { t: number; end: number }, meter: Meter, seed: num
   return hits;
 }
 
+/**
+ * Sparse: a bar's own hits (ticks from its 1): none, one or two (one the most often), each on a
+ * beat, on an & or a 16th before a beat (the off-beats a little likelier), at least a beat apart.
+ * From the bar and the seed, so a bar plays the same each time round
+ */
+function sparseBar(b: number, meter: Meter, seed: number): Hit[] {
+  const bar = barTicks(meter);
+  const sixteenth = PPQ / 4;
+  const offs = beatOffsets(meter);
+  const r = (i: number, k: number) => hashRoll(seed + 4421, b, i, k);
+  const c = r(0, 1);
+  const count = c < 0.2 ? 0 : c < 0.75 ? 1 : 2;
+  // the places a hit may go, weighted: beats, &s (an 8th after a beat, before the next), a 16th before a beat or the next 1
+  const cands: { t: number; w: number }[] = [];
+  offs.forEach((o, i) => {
+    const next = i + 1 < offs.length ? offs[i + 1] : bar;
+    cands.push({ t: o, w: 1 });
+    if (o + PPQ / 2 < next - 0.5) cands.push({ t: o + PPQ / 2, w: 1.4 });
+    if (next - sixteenth > o + 0.5 && next - sixteenth !== o + PPQ / 2) cands.push({ t: next - sixteenth, w: 1.1 });
+  });
+  const hits: Hit[] = [];
+  for (let h = 0; h < count; h++) {
+    const free = cands.filter((c) => hits.every((x) => Math.abs(x.t - c.t) >= PPQ - 0.5));
+    if (!free.length) break;
+    let x = r(h + 1, 3) * free.reduce((sum, c) => sum + c.w, 0);
+    const pick = free.find((c) => (x -= c.w) < 0) ?? free[free.length - 1];
+    hits.push({ t: pick.t, d: PPQ, v: 76 + Math.round(10 * r(h + 1, 4)) });
+  }
+  return hits.sort((a, b) => a.t - b.t);
+}
+
+/** Sparse: a bar's hits as played (ticks from its 1): its own, less one too close after the previous bar's last (¾ beat) */
+function sparseKept(b: number, meter: Meter, seed: number): Hit[] {
+  const bar = barTicks(meter);
+  const before = sparseBar(b - 1, meter, seed);
+  const last = before.length ? before[before.length - 1].t - bar : -Infinity;
+  return sparseBar(b, meter, seed).filter((h) => h.t - last >= PPQ * 0.75);
+}
+
+/**
+ * Sparse over a chord's span: the bars' own hits (sparseKept(), at their places in the song, so
+ * live and a kept loop play the same), and a chord coming in (`enters`) is struck once near where
+ * it comes in (on it, an 8th or a 16th later; an 8th late when a hit just before is too close), the
+ * loudest, so no change goes unheard. It takes the place of its bar's own hits after it (a chord
+ * lasting the bar keeps one of them half the time). Each rings up to the next hit, about a beat
+ */
+function sparseHits(span: { t: number; end: number }, meter: Meter, seed: number, enters: boolean): Hit[] {
+  const bar = barTicks(meter);
+  const len = span.end - span.t;
+  const near = PPQ * 0.75;
+  // the bars' own hits around the span, in song ticks
+  const all: Hit[] = [];
+  for (let b = Math.floor(span.t / bar) - 1; b * bar < span.end; b++) for (const h of sparseKept(b, meter, seed)) all.push({ ...h, t: b * bar + h.t });
+  let hits = all.filter((h) => h.t >= span.t - 0.5 && h.t < span.end - 0.5).map((h) => ({ ...h, t: Math.max(0, h.t - span.t) }));
+  if (enters && !hits.some((h) => h.t < PPQ - 0.5)) {
+    const prev = all.filter((h) => h.t < span.t - 0.5).pop();
+    const r = hashRoll(seed + 4421, Math.round(span.t), 9, 5);
+    let t = r < 0.45 ? 0 : r < 0.8 ? PPQ / 2 : PPQ / 4;
+    if (prev && span.t + t - prev.t < near) t = PPQ / 2;
+    if (t >= len - PPQ / 4) t = 0;
+    // the entry's bar: its own hits after it go; a chord lasting the bar or longer keeps one of them half the time
+    const entryBar = Math.floor((span.t + t) / bar);
+    let left = len >= bar - 0.5 && hashRoll(seed + 4421, Math.round(span.t), 9, 6) < 0.5 ? 1 : 0;
+    hits = [
+      { t, d: PPQ, v: 90 },
+      ...hits.filter((h) => h.t >= t + near && (Math.floor((span.t + h.t) / bar) !== entryBar || left-- > 0))
+    ];
+  }
+  hits.forEach((h, k) => (h.d = Math.min(PPQ * 1.1, (k + 1 < hits.length ? hits[k + 1].t : len) - h.t) * 0.9));
+  return hits.filter((h) => h.d > 1);
+}
+
 /** Charleston patterns in a bar (ticks from its 1, 4/4 positions; cut to shorter bars) */
 const CHARLESTON: number[][] = [
   [0, 36], // the Charleston: 1, & of 2
@@ -1096,7 +1170,7 @@ function strongOffsets(meter: Meter): number[] {
   return [0, ...(mid > 0 ? [offs[mid]] : [])];
 }
 
-export function hitsOf(style: number, span: { t: number; end: number }, meter: Meter, segs: Segment[], seed = 0): Hit[] {
+export function hitsOf(style: number, span: { t: number; end: number }, meter: Meter, segs: Segment[], seed = 0, enters = true): Hit[] {
   const len = span.end - span.t;
   const beats = segs.filter((s) => s.t >= span.t && s.t < span.end);
   const eighth = PPQ / 2;
@@ -1114,6 +1188,8 @@ export function hitsOf(style: number, span: { t: number; end: number }, meter: M
       return beats.filter((s) => s.beat % 2 === 1).map((s) => ({ t: s.t - span.t, d: Math.min(eighth, s.end - s.t) * 0.7, v: 84 }));
     case 6: // scattered: irregular comping on 8ths and 16ths, a different pattern every bar (with the seed)
       return scatteredHits(span, meter, seed);
+    case SPARSE: // Sparse: a hit or two per bar, a chord coming in struck once (with the seed)
+      return sparseHits(span, meter, seed, enters);
     case 7: // Comping: 1 and the & of 2 (the Charleston), with variations per bar (with the seed)
       return charlestonHits(span, meter, seed);
     case 10: {
@@ -1279,7 +1355,7 @@ export function voiceChord(chord: Chord, key: Key, o: HarmonyOptions, lineNotes:
 }
 
 /** Each rhythm's loudest hit (hitsOf): its strong hits bark when the accents are in the middle */
-const STYLE_LOUDEST = [76, 90, 92, 84, 80, 96, 92, 88, 86, 92, 90];
+const STYLE_LOUDEST = [76, 90, 92, 84, 80, 96, 92, 88, 86, 92, 90, 90];
 
 /**
  * Dynamics of a hit (`o.dynamics`: 0 even … 1 barking). How strong a hit is comes from the
@@ -1338,7 +1414,8 @@ export function spanNotes(
   style: number,
   o: HarmonyOptions,
   meter: Meter,
-  wrap: number
+  wrap: number,
+  enters = true
 ): LineNote[] {
   const notes: LineNote[] = [];
   const unfold = Math.max(0, Math.min(1, o.unfold ?? 0));
@@ -1351,7 +1428,7 @@ export function spanNotes(
     const at = Math.round((spanLen * unfold * r) / (most + 1) / (PPQ / 2)) * (PPQ / 2);
     return Math.min(Math.max(PPQ / 2, at), spanLen - PPQ / 2);
   };
-  const hits = hitsOf(style, s, meter, segs, o.seed);
+  const hits = hitsOf(style, s, meter, segs, o.seed, enters);
   if (style === BROKEN) return brokenNotes(chord, v, s, hits, o, meter, wrap);
   hits.forEach((hit, h) => {
     // the next hit of this chord (or the next chord's, pushed an 8th early with Pushes)

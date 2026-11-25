@@ -824,10 +824,10 @@ export class LiveChords {
       const revoice = w > 0 && span.t === segs[0].t && roll(this.waitSalt, bar, 4) < 0.8 * w;
       const voicing = continuing && v.voicing && !revoice ? v.voicing : voiceChord(chord, this.key!, o, sounding, v.voicing, rangeFor(recent, o));
       v.voicing = voicing;
-      notes = fromNow(spanNotes(chord, voicing, span, segs, style, o, meter, 0));
+      notes = fromNow(spanNotes(chord, voicing, span, segs, style, o, meter, 0, !continuing));
     }
     if (as.louder) notes = notes.map((n) => ({ ...n, v: Math.min(127, n.v + as.louder!) }));
-    if (w && !as.o) notes = this.thinned(f, notes, span, segs, bar, meter, style, o.seed);
+    if (w && !as.o) notes = this.thinned(f, notes, span, segs, bar, meter, style, o.seed, !continuing);
     if (!notes.length) return;
     const first = Math.min(...notes.map((n) => n.t));
     // the sustain pedal as worked over these notes; switched off (or nothing to pedal): it lifts
@@ -885,7 +885,7 @@ export class LiveChords {
    * Waiting: the chords play softer and leave hits out (never the chord's first, so a change is
    * heard), now and then a bar's second half laid back; the bass keeps time, a little softer
    */
-  private thinned(f: Follower, notes: LineNote[], span: { t: number; end: number }, segs: Segment[], bar: number, meter: Meter, style: number, seed: number): LineNote[] {
+  private thinned(f: Follower, notes: LineNote[], span: { t: number; end: number }, segs: Segment[], bar: number, meter: Meter, style: number, seed: number, enters = true): LineNote[] {
     const w = this.waiting;
     const soft = (n: LineNote, k: number) => ({ ...n, v: Math.max(30, Math.round(n.v * (1 - k * w))) });
     if (f.part === 'bass') {
@@ -897,7 +897,7 @@ export class LiveChords {
     if (style === 0) return notes.map((n) => soft(n, 0.35));
     // each note belongs to the rhythm's hit it came with (a rolled or strummed voice a few ticks
     // after it, a tension tone coming in later with the build-up): a hit left out goes whole
-    const hits = hitsOf(style, span, meter, segs, seed).map((h) => span.t + h.t);
+    const hits = hitsOf(style, span, meter, segs, seed, enters).map((h) => span.t + h.t);
     const hitOf = (n: LineNote) => {
       let i = 0;
       while (i + 1 < hits.length && hits[i + 1] <= n.t + 0.5) i++;
