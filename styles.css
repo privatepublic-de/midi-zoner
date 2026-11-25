@@ -7912,9 +7912,6 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
   font-size: 11px;
   vertical-align: 1px;
 }
-.chords-sum .cs-gap {
-  flex: 1;
-}
 .chords-sum .cb-text {
   font-size: 12px;
 }
@@ -7928,6 +7925,8 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
   text-overflow: ellipsis;
 }
 .chords-sum .cs-edit {
+  /* right after the words, not at the row's end: the card's corner is the zone number's */
+  margin-left: 6px;
   display: inline-flex;
   align-items: center;
   gap: 4px;

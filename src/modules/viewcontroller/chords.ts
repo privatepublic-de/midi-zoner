@@ -1355,8 +1355,9 @@ function renderSummary(zone: Zone): void {
       : `<span class="cs-none">${zone.chords.follows ? '⚠ The zone it follows is missing' : 'Follows no zone yet'}</span>`;
     const parts = [style, rhythm].filter((x) => x).map((x) => `<span class="cs-sep">·</span><span>${escapeHTML(x)}</span>`).join('');
     el.innerHTML =
-      // no "Chords" / "Bass" first: the switch above names it (Nov 21, the user's pick from mocks)
-      `${follows}${parts}<span class="cs-gap"></span>` +
+      // no "Chords" / "Bass" first: the switch above names it (Nov 21, the user's pick from mocks);
+      // Edit right after the words, so the card's corner stays the zone number's (Nov 25, ditto)
+      `${follows}${parts}` +
       `<a class="lightButton cs-edit" title="Set up the ${part === 'bass' ? 'bass' : 'chords'}: who it follows, style, rhythm, pads and more (double-click the row)"><i class="material-icons">edit</i>Edit</a>`;
   }
   el.title = `${part === 'bass' ? 'Bass' : 'Chords'} of this zone (double-click: edit)`;
