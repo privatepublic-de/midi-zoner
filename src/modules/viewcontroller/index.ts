@@ -785,6 +785,7 @@ function contextHandler(ev: MouseEvent): void {
 
   DOM.empty(contextMenuElement);
   contextMenuElement.classList.toggle('cc-presets-menu', menuSpecification.startsWith('ccpresets:'));
+  contextMenuElement.classList.remove('takes-menu');
 
   function isEnabled(parts: string[]): boolean {
     if (parseInt(parts[0]) < 0) return true;

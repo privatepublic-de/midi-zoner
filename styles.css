@@ -4283,6 +4283,55 @@ input[type='range'] {
   border-top: 1px solid var(--darker-2);
 }
 
+/* the take menu (Nov 25, the user's ask): take, a preview of its notes, length and when in columns shared by every row
+   (a subgrid), lengths and times right-aligned; heading, divider and actions span the menu */
+#contextmenu.takes-menu {
+  display: grid;
+  /* the last column takes what's left, so the times end at the menu's right edge */
+  grid-template-columns: 1em max-content 96px max-content 1fr;
+  column-gap: 12px;
+  width: auto;
+  min-width: 200px;
+  > * {
+    grid-column: 1 / -1;
+  }
+  > hr {
+    width: auto;
+    margin: 4px 0;
+  }
+  > li.take-row {
+    display: grid;
+    grid-template-columns: subgrid;
+    align-items: center;
+    font-variant-numeric: tabular-nums;
+  }
+  /* Play along and Delete: their words start where the takes' names do */
+  > li.take-act {
+    display: grid;
+    grid-template-columns: subgrid;
+    > span {
+      grid-column: 2 / -1;
+    }
+  }
+  .tk-len,
+  .tk-when {
+    text-align: right;
+  }
+  /* the take's notes in small */
+  .tk-preview {
+    width: 96px;
+    height: 16px;
+    border-radius: var(--radius-sm);
+  }
+  .tk-when {
+    color: var(--slate-dim);
+    padding-right: 4px;
+  }
+  li.take-row:hover .tk-when {
+    color: inherit;
+  }
+}
+
 /* device presets: maker headings, then a row per device with its presets as chips */
 #contextmenu.cc-presets-menu {
   width: 450px;
@@ -7144,58 +7193,45 @@ body.minimized .zone .mini-lane {
   display: none !important;
 }
 
-/* Takes on the cards: ‹ Take n/m new ›, preview, Play along, Delete (no "Start plays" row since
-   Nov 21: the switches say what plays) */
-.zone .card-takes {
-  display: none;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--fs-md);
-  color: var(--slate-dim);
-  margin: 6px 0 2px;
-  padding-top: 6px;
-  border-top: 1px solid color-mix(in srgb, var(--slate-line) 60%, transparent);
-}
-
-.zone.has-card-takes .card-takes {
+/* Takes on the cards (Nov 25, the user's pick from mocks; was a row of its own): a plate at the
+   mini lane's top left, "Take 3/5 ▾" (the shown take; "Take 2 along" while it plays along), a click
+   opens the take menu (Play along, Delete); red "Take n" while what you play is being kept */
+.zone .mini-lane .lane-takes {
+  position: absolute;
+  left: 3px;
+  top: 3px;
+  z-index: 2;
   display: flex;
-}
-
-.zone .card-takes .lightButton {
-  min-width: 22px;
-  height: 22px;
-  padding: 0 8px;
-  justify-content: center;
-}
-/* ‹ › at the ends, Delete while running */
-.zone .card-takes .lightButton.disabled {
-  opacity: 0.3;
-  cursor: default;
-}
-
-.zone .card-takes .ct-label {
-  color: var(--text-base-color);
-  min-width: 64px;
-  text-align: center;
-  white-space: nowrap;
-}
-
-.zone .card-takes .ct-new {
-  display: none;
-  margin-left: 4px;
-  /* the fresh take: bright, not amber (amber is where you are) */
-  color: var(--text-base-color);
-  font-weight: 600;
-}
-
-.zone .card-takes .ct-label.is-new .ct-new {
-  display: inline;
-}
-
-.zone .card-takes .ct-preview {
-  flex: 1;
-  min-width: 40px;
+  align-items: center;
+  gap: 1px;
   height: 18px;
+  padding: 0 2px 0 6px;
+  border-radius: var(--radius-sm);
+  background: rgba(16, 18, 21, 0.82);
+  font-size: var(--fs-sm);
+  color: var(--slate-dim);
+  white-space: nowrap;
+  cursor: pointer;
+  > .material-icons {
+    font-size: 14px;
+  }
+  &:hover {
+    color: var(--text-base-color);
+  }
+  &.along {
+    color: var(--text-base-color);
+  }
+  /* playing along, but waiting while the loop plays */
+  &.along.waits {
+    color: var(--slate-dim);
+  }
+  &.recording {
+    padding-right: 6px;
+    background: #e5484d;
+    color: #fff;
+    font-weight: 600;
+    cursor: default;
+  }
 }
 
 /* A followed zone (cards, also while running): who follows it, what they heard, Start over */
@@ -7336,11 +7372,6 @@ body:not(.track-view):not(.minimized) .zone.chords-zone .mini-lane .lane-status 
 
 body.track-view .zone .card-follow,
 body.minimized .zone .card-follow {
-  display: none !important;
-}
-
-body.track-view .zone .card-takes,
-body.minimized .zone .card-takes {
   display: none !important;
 }
 
@@ -8049,7 +8080,7 @@ body:not(.track-view):not(.minimized) #zones > .zone:not(.disabled) > .card-fold
 /* one spacing: every block of a card 10px apart, no margins of its own (hidden blocks leave none) */
 body:not(.track-view):not(.minimized) #zones > .zone {
   gap: 10px;
-  > :is(.channels, .mini-lane, .card-follow, .card-takes, .card-folds, .chords-sum) {
+  > :is(.channels, .mini-lane, .card-follow, .card-folds, .chords-sum) {
     margin-top: 0;
     margin-bottom: 0;
   }
@@ -8111,7 +8142,6 @@ body:not(.track-view):not(.minimized) #zones > .zone:not(.addnewzone, .placehold
     border-bottom: 1px solid var(--slate-line);
   }
   > .mini-lane { order: 10; }
-  > .card-takes { order: 11; }
   > .chords-sum { order: 12; }
   > .card-folds { order: 13; }
   > .seq { order: 14; }

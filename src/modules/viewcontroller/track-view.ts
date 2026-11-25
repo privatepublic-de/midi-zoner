@@ -353,6 +353,8 @@ function drawCards(): void {
       z.arp_enabled ||
       // played into while running: what was played shows behind the playhead
       z.hasRecorded ||
+      // its takes: the plate on the lane browses them
+      takeStore.of(z.id).length > 0 ||
       z.loop !== null ||
       z.looper.mode !== 'idle';
     if (el.classList.contains('has-mini-lane') !== show) el.classList.toggle('has-mini-lane', show);
@@ -393,47 +395,38 @@ function startPlays(zone: Zone): { items: string[]; note: string } {
 }
 
 /**
- * The card's takes: ‹ Take n/m ›, a preview, Play along, Delete (loops are made from takes in the
- * Tracks view). No "Start plays" row any more (Nov 21, the user's pick from mocks): the LED
- * switches and Play along say what plays, its notes are in their tooltips
+ * The card's takes (Nov 25, the user's pick from mocks: the row of its own was too loud for what
+ * is mostly an archive): a plate at the mini lane's top left, "Take 3/5" (the shown one),
+ * "Take 2 along" while the shown take plays along; a click opens the take menu with Play along and
+ * Delete. While running, once you play, it turns red: "Take n", what you play is kept as that take
  */
 function updateCardTakes(zone: Zone, el: HTMLElement): void {
+  const plate = el.querySelector('.mini-lane .lane-takes') as HTMLElement | null;
+  if (!plate) return;
   const takes = takeStore.of(zone.id);
-  const running = timeline.running;
-  // the rows stay while running (no jump at Start, no hole while playing); a take recorded in
-  // this run joins them at Stop
-  const showTakes = takes.length > 0;
-  if (el.classList.contains('has-card-takes') !== showTakes) el.classList.toggle('has-card-takes', showTakes);
-  const take = showTakes ? takeStore.shownTake(zone.id) : null;
-  const strip = el.querySelector('.card-takes') as HTMLElement | null;
-  if (!take || !strip) return;
-  const index = takes.length - takeStore.shownIndex(zone.id);
-  // new: the newest take, made in the latest run
-  const isNew = index === takes.length && takeStore.runAt > 0 && take.at === takeStore.runAt;
-  const along = !zone.chords && zone.playingTake === take;
+  const recording = timeline.running && takeStore.isRecording(zone.id);
+  const take = takes.length ? takeStore.shownTake(zone.id) : null;
+  const index = take ? takes.length - takeStore.shownIndex(zone.id) : 0;
+  const along = !!take && !zone.chords && zone.playingTake === take;
   // the take playing along waits while the loop plays (the loop took over)
   const waits = along && !!zone.loop && zone.loopOn;
-  const preview = strip.querySelector('.ct-preview') as HTMLCanvasElement;
-  const key = [take.id, takeStore.version, index, takes.length, isNew, along, waits, !!zone.chords, preview.clientWidth, zoneColours.get(el), running].join('|');
+  const key = [take?.id, takeStore.version, index, takes.length, along, waits, recording].join('|');
   if (cardTakesKeys.get(el) === key) return;
   cardTakesKeys.set(el, key);
-  strip.querySelector('.ct-name')!.textContent = `Take ${index}/${takes.length}`;
-  strip.querySelector('.ct-label')!.classList.toggle('is-new', isNew);
-  const alongBtn = strip.querySelector('[data-ct=along]') as HTMLElement;
-  alongBtn.style.display = zone.chords ? 'none' : '';
-  alongBtn.textContent = along ? 'Plays along' : 'Play along';
-  alongBtn.classList.toggle('active', along);
-  alongBtn.title = waits
-    ? `Take ${index} plays along, but waits while the loop plays (Loop off brings it back). Click: off`
-    : along
-    ? `Take ${index} plays along from bar 1 of every run, as if played. Click: off`
-    : `Play Take ${index} along from bar 1 of every run, as if played (chords follow it, Rec loops bars of it)`;
-  strip.querySelector('[data-ct=prev]')!.classList.toggle('disabled', index <= 1);
-  strip.querySelector('[data-ct=next]')!.classList.toggle('disabled', index >= takes.length);
-  const del = strip.querySelector('[data-ct=delete]') as HTMLElement;
-  del.classList.toggle('disabled', running);
-  del.title = running ? 'Takes can be deleted once stopped' : 'Delete this take (⌘Z brings it back)';
-  drawTakePreview(preview, take, 1, zoneColours.get(el) || '#8fa3b8');
+  plate.style.display = take || recording ? '' : 'none';
+  plate.classList.toggle('recording', recording);
+  plate.classList.toggle('along', along && !recording);
+  plate.classList.toggle('waits', waits && !recording);
+  if (recording) {
+    const n = Math.min(takes.length + 1, MAX_TAKES);
+    plate.textContent = `Take ${n}`;
+    plate.title = `What you play in this run is kept as Take ${n}`;
+    return;
+  }
+  plate.innerHTML = `${along ? `Take ${index} along` : `Take ${index}/${takes.length}`}<i class="material-icons">expand_more</i>`;
+  plate.title = waits
+    ? `Take ${index} plays along, but waits while the loop plays (Loop off brings it back). Click: takes, Play along, Delete`
+    : `Takes: what you played, one per Start → Stop. Click: pick one, Play along, Delete`;
 }
 
 /** Song position where a waiting toggle lands: the next bar, beat or 16th after `head` */
@@ -868,7 +861,7 @@ function platesOver(canvas: HTMLCanvasElement): { l: number; t: number; r: numbe
   if (!lane) return [];
   const c = canvas.getBoundingClientRect();
   const out: { l: number; t: number; r: number; b: number }[] = [];
-  for (const el of lane.querySelectorAll<HTMLElement>('.card-follow .cf-plate, .card-follow .cf-startover, .card-follow .cf-ends, .lane-status')) {
+  for (const el of lane.querySelectorAll<HTMLElement>('.card-follow .cf-plate, .card-follow .cf-startover, .card-follow .cf-ends, .lane-status, .lane-takes')) {
     if (!el.offsetParent) continue;
     const r = el.getBoundingClientRect();
     if (r.width && r.height) out.push({ l: r.left - c.left - 2, t: r.top - c.top - 1, r: r.right - c.left + 2, b: r.bottom - c.top + 1 });
@@ -1521,17 +1514,6 @@ function drawLane(
       g.fillText(m.name, cx + 4, ty + 9);
       g.restore();
     });
-  }
-  // a card's mini lane while running: what you play is being kept, as the take it will be
-  if (mini && running && takeStore.isRecording(zone.id)) {
-    const text = `Take ${Math.min(takeStore.of(zone.id).length + 1, MAX_TAKES)}`;
-    g.font = '600 9px "Barlow Semi Condensed", sans-serif';
-    const tw = Math.ceil(g.measureText(text).width) + 6;
-    g.globalAlpha = 1;
-    g.fillStyle = LOOP_REC;
-    g.fillRect(3, songY + 2, tw, 11);
-    g.fillStyle = '#ffffff';
-    g.fillText(text, 6, songY + 10.5);
   }
   for (const [at, tags] of marks) {
     const lx = Math.round(x(at));
@@ -2310,23 +2292,41 @@ function loopEdgeAt(zone: Zone, lane: Element, clientX: number, clientY: number)
   return null;
 }
 
-/** When a take was recorded: the time of day today, else the date */
-function recordedWhen(take: Take): string {
+/**
+ * When a take was recorded, relative while it's fresh (Nov 25, the user's ask): "just now",
+ * "12 min ago", "3 h ago" (under 12 hours), "yesterday", else the date
+ */
+function recordedWhen(take: Take, now = Date.now()): string {
   if (!take.at) return '';
+  const min = Math.floor((now - take.at) / 60000);
+  if (min < 1) return 'just now';
+  if (min < 60) return `${min} min ago`;
+  if (min < 12 * 60) return `${Math.floor(min / 60)} h ago`;
   const at = new Date(take.at);
-  const today = new Date().toDateString() === at.toDateString();
-  return today
-    ? at.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
-    : at.toLocaleDateString([], { day: 'numeric', month: 'short' });
+  const yesterday = new Date(now);
+  yesterday.setDate(yesterday.getDate() - 1);
+  if (yesterday.toDateString() === at.toDateString()) return 'yesterday';
+  return at.toLocaleDateString([], { day: 'numeric', month: 'short' });
 }
 
-/** The take menu: every take of the zone, newest first; a click shows it */
-function openTakeMenu(zone: Zone, anchor: HTMLElement): void {
+/** A take's date and time in full (the take menu's tooltips) */
+function recordedAt(take: Take): string {
+  return take.at ? new Date(take.at).toLocaleString([], { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+}
+
+/**
+ * The take menu: every take of the zone, newest first; a click shows it. From a card's plate
+ * (`index`: the zone's) also Play along and Delete for the shown take
+ */
+function openTakeMenu(zone: Zone, anchor: HTMLElement, index = -1): void {
   const menu = document.getElementById('contextmenu');
   if (!menu) return;
   const list = takeStore.of(zone.id);
   const shown = takeStore.shownTake(zone.id);
   menu.classList.remove('cc-presets-menu');
+  // columns: take, length, when (styles.css, #contextmenu.takes-menu)
+  menu.classList.add('takes-menu');
+  const now = Date.now();
   menu.innerHTML =
     '<li class="heading">Takes</li>' +
     list
@@ -2334,11 +2334,47 @@ function openTakeMenu(zone: Zone, anchor: HTMLElement): void {
       .reverse()
       .map(
         ({ take, i }) =>
-          `<li data-take-index="${i}"><i class="material-icons">${take === shown ? 'check' : ''}</i> ` +
-          `Take ${i + 1} · ${Take.lengthLabel(take.length, takeMeter(take))}` +
-          `${take.at ? ` · ${recordedWhen(take)}` : ''}</li>`
+          `<li class="take-row" data-take-index="${i}"${take.at ? ` title="Recorded ${recordedAt(take)}"` : ''}>` +
+          `<i class="material-icons">${take === shown ? 'check' : ''}</i>` +
+          `<span>Take ${i + 1}</span><canvas class="tk-preview"></canvas><span class="tk-len">${Take.lengthLabel(take.length, takeMeter(take))}</span>` +
+          `<span class="tk-when">${recordedWhen(take, now)}</span></li>`
       )
       .join('');
+  if (index >= 0 && shown) {
+    const n = list.indexOf(shown) + 1;
+    const along = zone.playingTake === shown;
+    menu.innerHTML +=
+      '<hr/>' +
+      // a switch for the checked take (Nov 25, the user's ask): while on, choosing a take moves it
+      (zone.chords
+        ? ''
+        : `<li class="take-act" data-take-act="along" title="Play the checked take along from bar 1 of every run, as if played (chords follow it); choosing another take plays that one along">` +
+          `<i class="material-icons">${along ? 'check' : ''}</i><span>Play along</span></li>`) +
+      `<li data-take-act="delete" class="take-act${timeline.running ? ' disabled" title="Takes can be deleted once stopped' : ''}"><i class="material-icons"></i><span>Delete Take ${n}</span></li>`;
+    menu.querySelectorAll<HTMLElement>('[data-take-act]').forEach((li) =>
+      li.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const take = takeStore.shownTake(zone.id);
+        const along = li.dataset['takeAct'] === 'along';
+        // the menu stays open for managing takes (Nov 25, the user's ask): Play along's check
+        // follows, a delete rebuilds it on the take shown next
+        if (!take || (!along && timeline.running)) window.dispatchEvent(new CustomEvent('closeContextMenu'));
+        if (!take) return;
+        if (along) {
+          const on = zone.playingTake !== take;
+          commit(index, on ? 'Play Along On' : 'Play Along Off', () => zone.setPlayTake(on ? take.id : null));
+          chordsTakeAlongChanged(zone);
+          li.querySelector('.material-icons')!.textContent = on ? 'check' : '';
+        } else if (!timeline.running) {
+          deleteTake(index, take);
+          clearCapture();
+          if (takeStore.of(zone.id).length && anchor.isConnected) openTakeMenu(zone, anchor, index);
+          else window.dispatchEvent(new CustomEvent('closeContextMenu'));
+        }
+        invalidate();
+      })
+    );
+  }
   menu.querySelectorAll('[data-take-index]').forEach((li) =>
     li.addEventListener('click', (e) => {
       e.stopPropagation();
@@ -2352,7 +2388,16 @@ function openTakeMenu(zone: Zone, anchor: HTMLElement): void {
       window.dispatchEvent(new CustomEvent('closeContextMenu'));
     })
   );
-  menu.style.display = 'block';
+  menu.style.display = 'grid';
+  // each take's notes in small (Nov 25, the user's ask: a take chosen on a card is drawn nowhere
+  // unless it plays along), drawn once the menu is laid out
+  const el = zone.elements.zoneElement;
+  const colour = (el && (zoneColours.get(el) || getComputedStyle(el).getPropertyValue('--zone-color').trim())) || '#8fa3b8';
+  menu.querySelectorAll<HTMLElement>('[data-take-index]').forEach((li) => {
+    const take = list[Number(li.dataset['takeIndex'])];
+    const canvas = li.querySelector('canvas');
+    if (take && canvas) drawTakePreview(canvas, take, colour);
+  });
   const r = anchor.getBoundingClientRect();
   const m = menu.getBoundingClientRect();
   menu.style.left = `${Math.min(r.left, window.innerWidth - m.width)}px`;
@@ -2555,21 +2600,20 @@ function endConvert(): void {
 }
 
 // ---------------------------------------------------------------------------
-// Takes: browsed with the take chip (‹ ›, its menu), previews for the cards' strips
+// Takes: browsed with the take chip (‹ ›, its menu) and the cards' plates
 
 
 
-/** A take's preview (the cards' takes row) */
-function drawTakePreview(canvas: HTMLCanvasElement, take: Take, share: number, colour: string): void {
+/** A take's notes in small (the take menu's rows): pitch range fitted, brighter when louder */
+function drawTakePreview(canvas: HTMLCanvasElement, take: Take, colour: string): void {
   const dpr = window.devicePixelRatio || 1;
-  const full = canvas.clientWidth;
+  const w = canvas.clientWidth;
   const h = canvas.clientHeight;
-  if (!full || !h) return;
-  canvas.width = full * dpr;
+  if (!w || !h) return;
+  canvas.width = w * dpr;
   canvas.height = h * dpr;
   const g = canvas.getContext('2d')!;
   g.scale(dpr, dpr);
-  const w = Math.max(4, full * share);
   g.fillStyle = '#ffffff0d';
   g.fillRect(0, 0, w, h);
   const notes = take.visibleNotes();
@@ -2747,13 +2791,24 @@ function browseTakes(step: number): void {
   invalidate();
 }
 
-/** A picked take follows the take browsed to */
+/**
+ * A take browsed to (‹ ›, the take menu) is picked, also when the loop was (Nov 25: the Notes
+ * tab stayed on the loop after choosing an older take): on the selected track as a click on it,
+ * the dock's Notes tab showing it; on a card's zone for when the Tracks view opens
+ */
 function followShownTake(zone: Zone): void {
   const take = takeStore.shownTake(zone.id);
-  if (editing?.zoneId === zone.id && editing.kind === 'take' && take) {
-    editing = { zoneId: zone.id, kind: 'take', take };
-    refitTakeEditor();
+  if (!take) return;
+  // while a take plays along, the one chosen plays along instead (Nov 25, the user's ask: what
+  // comes in at Start shows on the lane, so choosing a take there must change it)
+  const index = getZones().indexOf(zone);
+  if (zone.playTake && !zone.chords && zone.playingTake !== take && index >= 0) {
+    commit(index, 'Play Along', () => zone.setPlayTake(take.id));
+    chordsTakeAlongChanged(zone);
   }
+  if (isActive() && getZones().indexOf(zone) === selected) return pick(zone, 'take');
+  editing = { zoneId: zone.id, kind: 'take', take };
+  refitTakeEditor();
 }
 
 // ---------------------------------------------------------------------------
@@ -2906,27 +2961,14 @@ function initTrackView(
       invalidate();
     })
   );
-  // the cards' takes rows (loops are made in the Tracks view)
+  // the cards' takes plate (loops are made in the Tracks view)
   zonesEl.addEventListener('click', (ev) => {
-    const button = (ev.target as Element).closest('.card-takes [data-ct]') as HTMLElement | null;
-    const index = button ? zoneIndexOf(button) : -1;
+    const plate = (ev.target as Element).closest('.mini-lane .lane-takes') as HTMLElement | null;
+    const index = plate ? zoneIndexOf(plate) : -1;
     const zone = getZones()[index];
-    if (!button || !zone || button.classList.contains('disabled')) return;
-    const act = button.dataset['ct'];
-    const take = takeStore.shownTake(zone.id);
-    if (act === 'along') {
-      if (!take || zone.chords) return;
-      const on = zone.playingTake !== take;
-      commit(index, on ? 'Play Along On' : 'Play Along Off', () => zone.setPlayTake(on ? take.id : null));
-      chordsTakeAlongChanged(zone);
-    } else if (act === 'delete') {
-      if (take && !timeline.running) deleteTake(index, take);
-      clearCapture();
-    } else {
-      takeStore.browse(zone.id, act === 'prev' ? 1 : -1);
-      clearCapture();
-    }
-    invalidate();
+    if (!plate || !zone || plate.classList.contains('recording') || !takeStore.of(zone.id).length) return;
+    ev.stopPropagation();
+    openTakeMenu(zone, plate, index);
   });
 
   zonesEl.addEventListener('mousedown', (ev) => {

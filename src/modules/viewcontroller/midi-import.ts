@@ -67,7 +67,7 @@ function indexOf(zoneId: string): number {
 function openPartMenu(zoneId: string, file: MidiFile, parts: MidiPart[], fileName: string): void {
   const menu = document.getElementById('contextmenu');
   if (!menu) return;
-  menu.classList.remove('cc-presets-menu');
+  menu.classList.remove('cc-presets-menu', 'takes-menu');
   // names come from the file: escaped
   menu.innerHTML =
     `<li class="heading">${escapeHTML(fileName)}: import as a take</li>` +
