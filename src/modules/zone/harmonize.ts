@@ -958,7 +958,14 @@ interface Hit {
   v: number;
 }
 
-export const RHYTHMS = ['Held', 'Beats', 'Pushes', 'Backbeat', 'Off-beats', 'Eighths', 'Scattered', 'Comping', 'Broken', 'Dotted', 'Strong beats', 'Sparse'] as const;
+/** Indices 12–14 are a bass's own figures (rhythmFor() keeps them off chords zones) */
+export const RHYTHMS = ['Held', 'Beats', 'Pushes', 'Backbeat', 'Off-beats', 'Eighths', 'Scattered', 'Comping', 'Broken', 'Dotted', 'Strong beats', 'Sparse', 'Off-beats', 'Comping', 'Sparse'] as const;
+/** The bass's Off-beats: each beat its note, the & its octave (bassFigure()) */
+export const BASS_OFFBEATS = 12;
+/** The bass's Comping: its line on the Charleston figures the chords' Comping plays (bassFigure()) */
+export const BASS_COMPING = 13;
+/** The bass's Sparse: the chord's note where it comes in, then a note or two a bar anywhere (bassFigure()) */
+export const BASS_SPARSE = 14;
 /** The Broken rhythm's index: chord tones one after another, an 8th each */
 export const BROKEN = 8;
 /** The Dotted rhythm's index: hits on groups of 8ths, 3+3+2 in 4/4 (figureGroups()) */
@@ -1665,13 +1672,13 @@ export function bassLine(
         held.push({ t: b.t, until: s.end + push, n: up ? n + 12 : n, v: 82, first: false });
       }
     }
-    const raw = syncopate(style === 5 ? pump(held) : style === DOTTED ? onFigure(held, s, meter) : held, o, push !== 0, roll);
+    const raw = syncopate(bassFigure(held, s, style, o, meter), o, push !== 0, roll);
     return { notes: raw.map((r) => place(r.t, r.d ?? (r.until - r.t) * (raw.length > 1 ? lerp(0.55, 0.97, o.length ?? 0.5) : 0.95), r.n, r.v)), last: n };
   }
   if (m < 0.2) {
     const n = 36 + ((chord.root - 36 + 120) % 12);
     const held: RawBass[] = [{ t: s.t + push, until: s.end + push, n, v: 96, first: true }];
-    const raw = syncopate(style === 5 ? pump(held) : style === DOTTED ? onFigure(held, s, meter) : held, o, push !== 0, roll);
+    const raw = syncopate(bassFigure(held, s, style, o, meter), o, push !== 0, roll);
     return { notes: raw.map((r) => place(r.t, r.d ?? (r.until - r.t) * (raw.length > 1 ? lerp(0.55, 0.97, o.length ?? 0.5) : 0.95), r.n, r.v)), last: n };
   }
   const tones = QUALITY[chord.quality];
@@ -1766,8 +1773,8 @@ export function bassLine(
       raw.push({ t: until - PPQ / 2, until, n: g, v: v - 26, first: false, d: (PPQ / 2) * 0.6 });
     }
   });
-  // Eighths: the bass pumps 8ths of each note (the first of each a little louder); Dotted: it plays the figure
-  const pumped = style === 5 ? pump(raw) : style === DOTTED ? onFigure(raw, s, meter) : raw;
+  // the rhythm's figure (Eighths, Dotted, Off-beats, Comping, Sparse; the others as the line is)
+  const pumped = bassFigure(raw, s, style, o, meter);
   const notes = syncopate(pumped, o, push !== 0, roll).map((r) => {
     let v = r.v;
     if (o.vary) v += (hashRoll(o.seed + 7919, Math.round(r.t * 8), r.n, 5) - 0.5) * 2 * 12 * o.vary;
@@ -1777,19 +1784,58 @@ export function bassLine(
 }
 
 /**
- * The bass on Dotted: a note on each group's start (and where the chord comes in), each with the
- * pitch the line has there, so a root and fifth line plays root, root, fifth; skips are left out
+ * The bass line in a rhythm's figure: Eighths pumps 8ths of each note, Dotted, Comping and Sparse
+ * play their hits with the pitch the line has there, Off-beats bounces each beat to its octave on the &
  */
-function onFigure(raw: RawBass[], s: { t: number; end: number }, meter: Meter): RawBass[] {
+function bassFigure(raw: RawBass[], s: { t: number; end: number }, style: number, o: HarmonyOptions, meter: Meter): RawBass[] {
+  const seed = o.seed ?? 0;
+  if (style === 5) return pump(raw);
+  if (style === BASS_OFFBEATS) return offBeats(raw);
+  if (style === DOTTED) return onFigure(raw, figureStarts(s, meter));
+  // the chords' Comping figures (with the same seed, so a bass and chords on Comping hit together)
+  if (style === BASS_COMPING) return onFigure(raw, charlestonHits(s, meter, seed).map((h) => s.t + h.t));
+  if (style === BASS_SPARSE) {
+    // the bars' own hits (as the chords' Sparse), each ringing about a beat, longer with Length
+    const ring = PPQ * lerp(0.5, 2, o.length ?? 0.5);
+    const hits = sparseHits(s, meter, seed, false).map((h) => s.t + h.t);
+    return onFigure(raw, hits).map((r, i) => ({ ...r, v: i === 0 ? r.v : r.v - 4, d: Math.max(1, Math.min(r.until - r.t, ring) * 0.95) }));
+  }
+  return raw;
+}
+
+/**
+ * The line on a figure's hits (song ticks): a note on each (and where the chord comes in), each with
+ * the pitch the line has there, so a root and fifth line on Dotted plays root, root, fifth; skips are left out
+ */
+function onFigure(raw: RawBass[], starts: number[]): RawBass[] {
   const main = raw.filter((r) => r.d === undefined);
   if (!main.length) return raw;
   const first = main[0].t;
   const end = main[main.length - 1].until;
-  const ts = [first, ...figureStarts(s, meter).filter((t) => t > first + PPQ / 4 && t < end - PPQ / 4)];
+  const ts = [first, ...starts.filter((t) => t > first + PPQ / 4 && t < end - PPQ / 4)];
   return ts.map((t, i) => {
     const src = main.filter((r) => r.t <= t + 0.5).pop() ?? main[0];
     return { t, until: i + 1 < ts.length ? ts[i + 1] : end, n: src.n, v: i === 0 ? src.v : src.v - 6, first: i === 0 };
   });
+}
+
+/** Off-beats: each note on its beats, its octave on the &s (a little louder: the bounce), skips as they are */
+function offBeats(raw: RawBass[]): RawBass[] {
+  const out: RawBass[] = [];
+  for (const r of raw) {
+    if (r.d !== undefined) {
+      out.push(r);
+      continue;
+    }
+    // the low note and its octave, inside the bass's range (too high to go up: the beats an octave down)
+    const high = r.n + 12 <= BASS_HIGH ? r.n + 12 : r.n;
+    const low = high === r.n && r.n - 12 >= BASS_LOW ? r.n - 12 : r.n;
+    for (let t = r.t; t < r.until - PPQ / 4; t += PPQ / 2) {
+      const and = Math.abs(((t % PPQ) + PPQ) % PPQ - PPQ / 2) < 0.5;
+      out.push({ t, until: Math.min(r.until, t + PPQ / 2), n: and ? high : low, v: and ? r.v - 2 : t === r.t ? r.v : r.v - 8, first: r.first && t === r.t });
+    }
+  }
+  return out;
 }
 
 /** Each note as 8ths of its pitch up to the next note (skips stay as they are) */

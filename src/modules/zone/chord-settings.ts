@@ -3,7 +3,7 @@
  * and the zone it follows are zone-global (`ChordRole`); the switch, the settings and the
  * chords its loop was made from are per arrangement, like the arp's.
  */
-import { Chord, Key, HarmonyOptions, MODES, QUALITY_INDEX, RHYTHMS } from './harmonize';
+import { Chord, Key, HarmonyOptions, MODES, QUALITY_INDEX, RHYTHMS, BASS_OFFBEATS, BASS_COMPING, BASS_SPARSE } from './harmonize';
 import { Take } from './take';
 
 export type ChordPart = 'chords' | 'bass';
@@ -108,6 +108,31 @@ export function chordSettingsFrom(x: unknown): ChordSettings {
     seed,
     style: typeof o.style === 'string' && /^[a-z]{1,16}$/.test(o.style) ? o.style : ''
   };
+}
+
+/**
+ * The bass's Rhythm dropdown (indices of RHYTHMS, Nov 26, the user's ask: most of the chords' rhythms
+ * left a bass line unchanged): Line (Held: the Line pad decides), Eighths, Dotted, Pushes, then its
+ * own figures Off-beats, Comping and Sparse (new indices: a bass saved with the chords' Off-beats,
+ * Comping or Sparse played Line, and still does)
+ */
+export const BASS_RHYTHM_ORDER = [0, 5, 9, 2, BASS_OFFBEATS, BASS_COMPING, BASS_SPARSE];
+
+/** A bass's own figures → the chords' rhythm of the same name */
+const AS_CHORDS: Record<number, number> = { [BASS_OFFBEATS]: 4, [BASS_COMPING]: 7, [BASS_SPARSE]: 11 };
+
+/**
+ * A rhythm a part plays: a bass keeps only its own (BASS_RHYTHM_ORDER), the others are Line (they
+ * played as Held before, and a style's bass took the chords' rhythm); chords take a bass figure's namesake
+ */
+export function rhythmFor(part: ChordPart, rhythm: number): number {
+  if (part === 'bass') return BASS_RHYTHM_ORDER.includes(rhythm) ? rhythm : 0;
+  return AS_CHORDS[rhythm] ?? rhythm;
+}
+
+/** A rhythm's name in a part's dropdown */
+export function rhythmName(part: ChordPart, rhythm: number): string {
+  return part === 'bass' && rhythm === 0 ? 'Line' : RHYTHMS[rhythm];
 }
 
 /** A role from a scene or zone file (untrusted) */

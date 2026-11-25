@@ -1,10 +1,10 @@
 /**
  * Styles for chords zones: one pick sets the chords zone and the bass zone on a line together
  * (how the two play as a band). Each style gives the chords settings and the bass settings; the
- * bass gets the chords' Harmony, Chord changes and Rhythm too (they count when it leads, and its
- * push follows the rhythm). Settings not named are the defaults, so a style always sets all.
+ * bass gets the chords' Harmony and Chord changes (they count when it leads) and their Rhythm where
+ * the bass has it (Pushes, Eighths, Dotted; else Line, `rhythmFor()`). Settings not named are the defaults, so a style always sets all.
  */
-import { ChordPart, ChordSettings, DEFAULT_CHORD_SETTINGS } from './chord-settings';
+import { ChordPart, ChordSettings, DEFAULT_CHORD_SETTINGS, rhythmFor } from './chord-settings';
 
 export interface ChordStyle {
   id: string;
@@ -17,7 +17,7 @@ export interface ChordStyle {
   swing?: number;
 }
 
-// rhythm: 0 Held, 1 Beats, 2 Pushes, 3 Backbeat, 4 Off-beats, 5 Eighths, 6 Scattered, 7 Comping, 8 Broken, 9 Dotted, 10 Strong beats, 11 Sparse. harmony over 0.85: free. colour under 0.1: power chords. accents 0.5 = the rhythm's own strong hits
+// rhythm: 0 Held, 1 Beats, 2 Pushes, 3 Backbeat, 4 Off-beats, 5 Eighths, 6 Scattered, 7 Comping, 8 Broken, 9 Dotted, 10 Strong beats, 11 Sparse (a bass: 0 Line, 2, 5, 9, 12 Off-beats, 13 Comping, 14 Sparse; rhythmFor()). harmony over 0.85: free. colour under 0.1: power chords. accents 0.5 = the rhythm's own strong hits
 export const CHORD_STYLES: ChordStyle[] = [
   {
     id: 'strings',
@@ -172,7 +172,7 @@ export function styleSettings(style: ChordStyle, part: ChordPart): ChordSettings
     ...DEFAULT_CHORD_SETTINGS,
     harmony: chords.harmony,
     changes: chords.changes,
-    rhythm: chords.rhythm,
+    rhythm: rhythmFor('bass', chords.rhythm),
     wait: chords.wait,
     ...style.bass,
     seed: 0,

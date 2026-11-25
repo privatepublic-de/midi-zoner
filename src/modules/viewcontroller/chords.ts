@@ -18,10 +18,10 @@ import { takeStore } from '../take-store';
 import { timeline, nowTick, NoteHistory } from '../timeline';
 import { escapeHTML, setRangeValue } from '../domutils';
 import { toast } from './toast';
-import { harmonize, progress, segmentsOf, chordName, keyName, RHYTHMS, RHYTHM_ORDER, DOTTED, SPARSE, POWER_BELOW, FREE_FROM, LineNote, Chord, Key, HarmonyOptions, SegmentHint, HintSpan, chordOfNotes, hintsPerSegment, SUSTAINS } from '../zone/harmonize';
+import { harmonize, progress, segmentsOf, chordName, keyName, RHYTHMS, RHYTHM_ORDER, DOTTED, SPARSE, BASS_OFFBEATS, BASS_COMPING, BASS_SPARSE, POWER_BELOW, FREE_FROM, LineNote, Chord, Key, HarmonyOptions, SegmentHint, HintSpan, chordOfNotes, hintsPerSegment, SUSTAINS } from '../zone/harmonize';
 import { LiveChords, HeardNote, Follower, Send, heardChords, HEARD_BARS, PEDAL } from '../zone/live-chords';
 import { SUSTAIN } from '../zone/gestures';
-import { ChordPart, ChordPlan, ChordSettings, DEFAULT_CHORD_SETTINGS, harmonyOptions, loopSig } from '../zone/chord-settings';
+import { ChordPart, ChordPlan, ChordSettings, DEFAULT_CHORD_SETTINGS, harmonyOptions, loopSig, BASS_RHYTHM_ORDER, rhythmFor, rhythmName } from '../zone/chord-settings';
 import MIDI from '../midi';
 import { STYLE_GROUPS, stylesIn, styleById, styleSettings, differsFromStyle } from '../zone/chord-styles';
 import { initSheetHeader, setSheetZone } from './editor-sheet';
@@ -533,6 +533,7 @@ export function alignToLine(zone: Zone): void {
 export function playChords(zone: Zone, part: ChordPart): void {
   zone.setChordRole({ part, follows: zone.chords?.follows || defaultLine(zone) });
   zone.chordsOn = true;
+  zone.chordSet.rhythm = rhythmFor(part, zone.chordSet.rhythm);
   // a loop it had (not made of chords) is kept, switched off: the zone follows live
   if (zone.loop && !planOf(zone)) zone.setLoopOn(false);
   const line = lineZoneOf(zone);
@@ -1234,7 +1235,7 @@ function blockHTML(zone: Zone): string {
         <option value="">No style</option>${STYLE_GROUPS.map((g) => `<optgroup label="${escapeHTML(g)}">${stylesIn(g).map((st) => `<option value="${st.id}">${escapeHTML(st.name)}</option>`).join('')}</optgroup>`).join('')}
       </select>
       <span class="label cb-gap">Rhythm</span>
-      <select class="cb-rhythm-sel" tabindex="-1" title="How the chords hit">${RHYTHM_ORDER.map((i) => `<option value="${i}"${i === DOTTED ? ' title="Hits on dotted quarters, the bar closed by a shorter group: 3+3+2 8ths in 4/4, 3+3 in 3/4, 3+2+2 in 7/8"' : i === SPARSE ? ' title="A hit or two a bar, sometimes none, on the beat, off it or a 16th early; a new chord is always struck"' : ''}>${RHYTHMS[i]}</option>`).join('')}</select>
+      <select class="cb-rhythm-sel" tabindex="-1" title="${part === 'bass' ? 'How the bass plays its line' : 'How the chords hit'}">${rhythmOptions(part)}</select>
       ${actions}
       <span class="cb-status"></span>
     </div>
@@ -1342,6 +1343,33 @@ function makeLoopsWith(line: Zone, which: Zone[], label: string, change: () => v
 
 function summaryOf(zone: Zone): HTMLElement | null {
   return zone.elements?.zoneElement?.querySelector<HTMLElement>('.chords-sum') ?? null;
+}
+
+/** Tooltips of the Rhythm dropdown's entries, per part */
+const RHYTHM_TITLES: Record<ChordPart, Partial<Record<number, string>>> = {
+  chords: {
+    [DOTTED]: 'Hits on dotted quarters, the bar closed by a shorter group: 3+3+2 8ths in 4/4, 3+3 in 3/4, 3+2+2 in 7/8',
+    [SPARSE]: 'A hit or two a bar, sometimes none, on the beat, off it or a 16th early; a new chord is always struck'
+  },
+  bass: {
+    0: 'The Line pad decides: roots held, root and fifth, approach notes or walking',
+    5: 'Each note of the line repeated as 8ths, driving',
+    [DOTTED]: 'The line on dotted quarters, the bar closed by a shorter group: 3+3+2 8ths in 4/4, so root and fifth play root, root, fifth',
+    2: 'Each chord’s first note an 8th early, tied over the 1',
+    [BASS_OFFBEATS]: 'Each note on the beat, its octave on the &, bouncing (disco, funk)',
+    [BASS_COMPING]: 'The line on the Charleston figures the chords’ Comping plays (1 and the & of 2, with variations per bar), so both hit together',
+    [BASS_SPARSE]: 'A note where each chord comes in, then a note or two a bar anywhere, ringing about a beat (longer with Length)'
+  }
+};
+
+/** The Rhythm dropdown's entries: the chords' rhythms, or the few a bass plays */
+function rhythmOptions(part: ChordPart): string {
+  return (part === 'bass' ? BASS_RHYTHM_ORDER : RHYTHM_ORDER)
+    .map((i) => {
+      const title = RHYTHM_TITLES[part][i];
+      return `<option value="${i}"${title ? ` title="${escapeHTML(title)}"` : ''}>${escapeHTML(rhythmName(part, i))}</option>`;
+    })
+    .join('');
 }
 
 /** The card's one row: what it follows, its style and rhythm, Edit (Finish / Open end are on the followed zone's lane) */

@@ -32,7 +32,7 @@ import {
 } from './interfaces';
 import { NoteDisplay } from './note-display';
 import { NoteHistory, timeline, nowTick } from '../timeline';
-import { ChordRole, ChordSettings, ChordPlan, DEFAULT_CHORD_SETTINGS, chordSettingsFrom, chordPlanFrom } from './chord-settings';
+import { ChordRole, ChordSettings, ChordPlan, DEFAULT_CHORD_SETTINGS, chordSettingsFrom, rhythmFor, chordPlanFrom } from './chord-settings';
 import { DIV_TICKS, DivTick, PPQ, swingOffsetMs } from './seq-layer';
 import {
   ParamLocks,
@@ -472,6 +472,8 @@ export class Zone {
     this.loopMpe = data.loop_mpe !== false;
     this.chordsOn = data.chords_on !== false;
     this.chordSet = chordSettingsFrom(data.chord_set);
+    // a bass keeps only the rhythms it plays (the others were Line already)
+    if (this.chords) this.chordSet.rhythm = rhythmFor(this.chords.part, this.chordSet.rhythm);
     this.chordPlan = this.loop ? chordPlanFrom(data.chord_plan) : null;
 
     const seq = new Sequence(this);
