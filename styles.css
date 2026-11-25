@@ -7257,8 +7257,10 @@ body.minimized .zone .mini-lane {
   display: none;
   position: absolute;
   inset: auto 3px 3px 3px;
-  justify-content: space-between;
+  /* bottom right, the key first: a longer key grows leftwards into the lane, nothing moves */
+  justify-content: flex-end;
   align-items: flex-end;
+  gap: 4px;
   pointer-events: none;
 }
 .zone.has-card-follow .card-follow {
@@ -7279,23 +7281,19 @@ body.minimized .zone .mini-lane {
   overflow: hidden;
   pointer-events: auto;
 }
-.zone .card-follow .cf-right {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-end;
-  max-width: 60%;
-  /* the numbers as far from the lane's right edge as from its bottom */
-  margin: 0 -1.5px 0 auto;
+.zone .card-follow .cf-heard {
+  min-width: 0;
+  max-width: 70%;
+  color: var(--text-base-color);
+}
+.zone .card-follow .cf-status {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 .zone .card-follow .cf-to {
-  max-width: 100%;
-}
-/* the key heard sits at the playhead (MINI_PLAYHEAD_AT in track-view.ts, 22 % of the lane) */
-.zone .card-follow .cf-heard {
-  position: absolute;
-  bottom: 0;
-  left: calc((100% + 6px) * 0.22 - 2px);
-  max-width: 45%;
+  flex: none;
+  /* the numbers as far from the lane's right edge as from its bottom */
+  margin-right: -1.5px;
 }
 /* a chords or bass zone's status (stopped, listening…, waiting, live · key), bottom right of its lane */
 .zone .mini-lane .lane-status {
@@ -7317,8 +7315,6 @@ body:not(.track-view):not(.minimized) .zone.chords-zone .mini-lane .lane-status 
 }
 .zone .card-follow .cf-key {
   color: var(--text-base-color);
-  font-size: var(--fs-md);
-  font-weight: 600;
 }
 .zone .card-follow .cf-num {
   min-width: 15px;
@@ -7333,53 +7329,47 @@ body:not(.track-view):not(.minimized) .zone.chords-zone .mini-lane .lane-status 
   font-weight: 600;
   font-size: 11px;
 }
+/* Clear: the key's × (the word when there's no key) */
 .zone .card-follow .cf-startover {
-  /* lines up with the numbers, which sit inside the plate's 4px padding */
-  margin-right: 4px;
-  padding: 0 4px;
-  border: 1px solid var(--slate-line);
-  border-radius: var(--radius-sm);
-  background: var(--slate-raise);
   color: var(--slate-dim);
-  font-size: 10px;
-  line-height: 12px;
   cursor: pointer;
   pointer-events: auto;
 }
+.zone .card-follow i.cf-startover {
+  font-size: 14px;
+  margin: 0 -1px 0 -1px;
+}
 .zone .card-follow .cf-startover:hover {
-  border-color: var(--slate-dim);
   color: var(--text-base-color);
 }
 
-/* Finish / Open end (Play on while ending) on the followed zone's lane, before "to [3][4]", while
-   running: one place for the whole line (Nov 21, the user's pick from mocks) */
-.zone .card-follow .cf-ends {
-  display: inline-flex;
-  gap: 3px;
-  margin-right: 2px;
-  padding-right: 6px;
-  border-right: 1px solid var(--slate-line);
+/* Finish / Open end (Play on while ending) for the line's chords and bass zones: at the right end
+   of the card's switch row while running (Nov 25, the user's pick from mocks; were on the lane):
+   the switches' height and frame without a light, they're actions; the row's height doesn't
+   change, so nothing moves when they come and go */
+.card-ends {
+  display: none;
 }
-.zone .card-follow .cf-end {
-  display: inline-flex;
-  align-items: center;
-  height: 15px;
-  padding: 0 5px;
-  box-sizing: border-box;
-  border: 1px solid var(--slate-line);
-  border-radius: var(--radius-sm);
-  background: var(--slate-raise);
-  color: var(--text-base-color);
-  font-size: 11px;
-  line-height: 1;
-  white-space: nowrap;
-  cursor: pointer;
-}
-.zone .card-follow .cf-end:hover {
-  border-color: var(--slate-dim);
-}
-.zone .card-follow .cf-right:has(.cf-ends) {
-  max-width: 80%;
+body:not(.track-view):not(.minimized) #zones > .zone > .channels > .card-ends {
+  order: 6;
+  margin-left: auto;
+  display: flex;
+  gap: 6px;
+  &:empty { display: none; }
+  > .ce-end {
+    display: inline-flex;
+    align-items: center;
+    height: 28px;
+    padding: 0 10px;
+    box-sizing: border-box;
+    border: 1px solid var(--slate-line);
+    border-radius: var(--radius-lg);
+    color: var(--text-base-color);
+    font-size: 14px;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  > .ce-end:hover { border-color: var(--slate-dim); }
 }
 
 body.track-view .zone .card-follow,

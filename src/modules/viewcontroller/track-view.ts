@@ -861,7 +861,7 @@ function platesOver(canvas: HTMLCanvasElement): { l: number; t: number; r: numbe
   if (!lane) return [];
   const c = canvas.getBoundingClientRect();
   const out: { l: number; t: number; r: number; b: number }[] = [];
-  for (const el of lane.querySelectorAll<HTMLElement>('.card-follow .cf-plate, .card-follow .cf-startover, .card-follow .cf-ends, .lane-status, .lane-takes')) {
+  for (const el of lane.querySelectorAll<HTMLElement>('.card-follow .cf-plate, .lane-status, .lane-takes')) {
     if (!el.offsetParent) continue;
     const r = el.getBoundingClientRect();
     if (r.width && r.height) out.push({ l: r.left - c.left - 2, t: r.top - c.top - 1, r: r.right - c.left + 2, b: r.bottom - c.top + 1 });
@@ -1239,7 +1239,8 @@ function drawLane(
         g.fillStyle = colour;
         g.fillRect(cx, songY + 1, 1, h - 2);
       }
-      if (mini && !lineTags.some((t) => t.row === 0) && (c > runNow ? cx <= w : c + len > until)) {
+      // (not while the takes plate says it: "Take 3 along")
+      if (mini && along !== takeStore.shownTake(zone.id) && !lineTags.some((t) => t.row === 0) && (c > runNow ? cx <= w : c + len > until)) {
         lineTags.push({ x: c > runNow ? cx : headX, text: `Take ${takeStore.of(zone.id).indexOf(along) + 1}`, row: 0 });
       }
       for (const n of along.notes) {
