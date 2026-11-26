@@ -1050,8 +1050,8 @@ export function initPianoRoll(): void {
   document.addEventListener('mousedown', (ev) => {
     if (!overlayEl.classList.contains('open')) return;
     const target = ev.target as Element;
-    // menus (Apply to all), dialogs and toasts opened from the panel live outside it
-    if (overlayEl.contains(target) || target.closest('#contextmenu, dialog, #toast')) return;
+    // menus (Apply to all), dialogs, toasts and number fields' +/− buttons live outside it
+    if (overlayEl.contains(target) || target.closest('#contextmenu, dialog, #toast, .valuebtn')) return;
     close();
   });
   // Changes from the step editor or a menu (marks, lengths, velocities) show here too

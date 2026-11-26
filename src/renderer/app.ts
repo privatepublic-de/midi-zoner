@@ -1887,7 +1887,7 @@ document.addEventListener('DOMContentLoaded', function () {
   // A press outside closes it and still does what it was aimed at. The top bar (transport,
   // undo, view) and what Setup opens (port windows, help, menus, dialogs) don't count.
   const SETUP_KEEPS_OPEN =
-    '#midisettings, #inputPortWindow, #clockOutPortWindow, #keySwitchHelpOverlay, #mackieHelpOverlay, #contextmenu, #toast, dialog';
+    '#midisettings, #inputPortWindow, #clockOutPortWindow, #keySwitchHelpOverlay, #mackieHelpOverlay, #contextmenu, #toast, dialog, .valuebtn';
   document.addEventListener(
     'pointerdown',
     (ev) => {

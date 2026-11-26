@@ -809,7 +809,7 @@ export function initCCEditor(editorHooks: CCEditorHooks): void {
       ev.preventDefault(); // keeps keyboard focus in the panel
       return;
     }
-    if (overlay.contains(target) || target.closest('dialog, #toast')) return;
+    if (overlay.contains(target) || target.closest('dialog, #toast, .valuebtn')) return;
     closeCCEditor();
   });
   // Back to the panel after a preset dialog, so keys don't reach the app behind it

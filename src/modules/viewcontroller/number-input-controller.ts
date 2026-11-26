@@ -30,6 +30,7 @@ export class NumberInputController {
     this.elValueDown.addEventListener('mouseleave', (ev) => {
       this.detachValueButtons(this.elValueBtnAttachedInput!);
     });
+    this.watchNumberFields();
   }
 
   changeAttachedInputValue(v: number): void {
@@ -83,21 +84,22 @@ export class NumberInputController {
     this.timeoutValueRepeatDelay = null;
   }
 
-  addInputElements(elementlist: Element[]): void {
-    elementlist.forEach((e) => {
-      e.addEventListener('mouseenter', (ev) => {
-        this.attachValueButtons(e as HTMLInputElement);
-      });
-      e.addEventListener('mouseleave', (ev) => {
-        this.breakValueChange(ev as MouseEvent);
-        if (
-          (ev as MouseEvent).relatedTarget &&
-          ((ev as MouseEvent).relatedTarget as HTMLElement).classList.contains('valuebtn')
-        ) {
-          return;
-        }
-        this.detachValueButtons(e as HTMLInputElement);
-      });
+  // Every number field gets the buttons, also ones built after start (drum kit rows,
+  // the controller editor, the chords block): one hover handler for the whole page.
+  private watchNumberFields(): void {
+    const field = (t: EventTarget | null): HTMLInputElement | null =>
+      t instanceof HTMLInputElement && t.type === 'number' ? t : null;
+    document.addEventListener('mouseover', (ev) => {
+      const e = field(ev.target);
+      if (e && e !== this.elValueBtnAttachedInput) this.attachValueButtons(e);
+    });
+    document.addEventListener('mouseout', (ev) => {
+      const e = field(ev.target);
+      if (!e) return;
+      this.breakValueChange(ev as MouseEvent);
+      const to = (ev as MouseEvent).relatedTarget as HTMLElement | null;
+      if (to?.classList.contains('valuebtn')) return;
+      this.detachValueButtons(e);
     });
   }
 
@@ -125,6 +127,7 @@ export class NumberInputController {
   detachValueButtons(inputelement: HTMLInputElement): void {
     this.breakValueChange();
     this.onDetach?.();
+    this.elValueBtnAttachedInput = null;
     this.elValueUp!.style.display = this.elValueDown!.style.display = 'none';
   }
 }

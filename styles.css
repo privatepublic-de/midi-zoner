@@ -2175,7 +2175,9 @@ body:not(.track-view):not(.minimized) #zones > .zone > .channels {
   background-color: transparent;
   color: var(--brighter-1);
   font-size: var(--fs-sm);
-  z-index: 2;
+  /* shown only while a field is pointed at: above the dock, the drawer and the
+     editor sheets (their fields too), under menus */
+  z-index: calc(var(--z-overlay-top) + 1);
   cursor: pointer;
   text-decoration: none;
 }
@@ -6860,11 +6862,6 @@ body.track-view:not(.minimized) {
   }
   &:not(.dock-closed) #trackDock.empty .td-empty {
     display: flex;
-  }
-
-  /* the +/- buttons of number fields: above the dock's blocks (z-index 3) */
-  .valuebtn {
-    z-index: 4;
   }
 
   /* the selected track's block, placed in the dock */

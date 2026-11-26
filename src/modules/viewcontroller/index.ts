@@ -325,9 +325,6 @@ function initController({
       undoHistory.endGesture(JSON.stringify(zones));
     }
   };
-  numberInputController.addInputElements(
-    DOM.all(`#midisettings input[type=number]`)
-  );
 
   document.addEventListener('input', (ev) => {
     const target = ev.target as HTMLElement;
@@ -1376,9 +1373,6 @@ function appendZone(zone: ZoneType, index: number): void {
       resetHideOnLeaveTimeout();
     });
   });
-  numberInputController.addInputElements(
-    DOM.all(`#zone${index} input[type=number]`)
-  );
 }
 
 function renderMarkersForAllZones(): void {

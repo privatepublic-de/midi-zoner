@@ -1614,7 +1614,7 @@ function initSheet(): void {
       ev.preventDefault();
       return;
     }
-    if (sheet!.contains(t) || t.closest('dialog, #toast')) return;
+    if (sheet!.contains(t) || t.closest('dialog, #toast, .valuebtn')) return;
     closeChordsSheet();
   });
   sheet.addEventListener('keyup', (ev) => ev.stopPropagation());
