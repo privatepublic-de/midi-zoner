@@ -3813,13 +3813,60 @@ input[type='range'] {
 .settings > .swing-in-settings {
   margin-left: auto;
 }
-/* the pedal held down by your foot, the loop or the chords: outlined, not switched on */
+/* the pedal held down by your foot, the loop or the chords, not switched on (Nov 27, the
+   user's pick from mocks): the chip's plate tips away like a pedal under a foot, darker, the
+   word stays upright; it tips and springs back in 80 ms, following the foot */
+.action.sustain_on,
+.action.sustain_on.selected {
+  position: relative;
+  isolation: isolate;
+  box-sizing: border-box;
+  /* the plate below draws the chip in every state, so it can tip and spring back */
+  background-color: transparent;
+  box-shadow: none;
+}
+.action.sustain_on::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  border-radius: inherit;
+  background-color: var(--slate-raise);
+  box-shadow: inset 0 0 0 1px var(--slate-line);
+  transform: perspective(24px) rotateX(0deg);
+  transform-origin: 50% 100%;
+  transition:
+    transform 80ms ease-out,
+    background-color 80ms ease-out;
+}
+.action.sustain_on:hover {
+  background-image: none;
+}
+.action.sustain_on:hover::before {
+  background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
+}
+.action.sustain_on:active::before {
+  background-color: var(--brighter-4);
+}
 .action.sustain_on.held {
-  box-shadow: inset 0 0 0 1px var(--on);
+  padding-top: 2px;
   color: var(--text-base-color);
 }
-.action.play-hold.selected,
+.action.sustain_on.held::before {
+  background-color: #22272e;
+  box-shadow:
+    inset 0 0 0 1px var(--slate-line),
+    inset 0 2px 3px rgba(0, 0, 0, 0.5);
+  transform: perspective(24px) rotateX(14deg);
+}
+.action.sustain_on.selected::before {
+  background-color: var(--on);
+  box-shadow: none;
+}
 .action.sustain_on.selected {
+  color: var(--on-text);
+}
+.action.play-hold.selected {
   background-color: var(--on);
   box-shadow: none;
   color: var(--on-text);
