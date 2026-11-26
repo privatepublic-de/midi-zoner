@@ -183,6 +183,8 @@ export class Zone {
   drumLights = [0, 0, 0, 0, 0, 0].map(() => ({ at: -Infinity, v: 0 }));
   /** Whether this drums zone's kit is on screen (set by the view): only then keys pass to the drum machine */
   static kitOnScreen: (zone: Zone) => boolean = () => false;
+  /** A drums zone struck a sound (set by the view: its kit rows light up) */
+  static drumHit: (zone: Zone) => void = () => {};
   /** The controller page shown (pages: PAGE entries in cc_controllers) */
   ccPage = 0;
   selectedCCIndex = 0;
@@ -2780,6 +2782,7 @@ export class Zone {
     // the lane draws it in its sound's row, its name lights up
     this.noteHistory.noteOn(sound, v);
     this.drumLights[sound] = { at: performance.now(), v };
+    Zone.drumHit(this);
   }
 
   /** A kit row's test: the sound, short */

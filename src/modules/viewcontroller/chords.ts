@@ -23,7 +23,7 @@ import { LiveChords, HeardNote, Follower, Send, heardChords, HEARD_BARS, PEDAL }
 import { SUSTAIN } from '../zone/gestures';
 import { drumOptions, beatTimeOn } from '../zone/drums';
 import { BEATS, BEAT_ORDER, SOUNDS } from '../zone/drum-kit';
-import { kitHTML, syncKit, kitFieldChanged, kitClick, kitSelectChanged, kitSaveKey, learnDrumNote, CommitZone } from './drum-kit-view';
+import { kitHTML, syncKit, lightKit, kitFieldChanged, kitClick, kitSelectChanged, kitSaveKey, learnDrumNote, CommitZone } from './drum-kit-view';
 import { PART_NAME, ChordPart, ChordPlan, ChordSettings, DEFAULT_CHORD_SETTINGS, harmonyOptions, loopSig, BASS_RHYTHM_ORDER, rhythmFor, rhythmName } from '../zone/chord-settings';
 import MIDI from '../midi';
 import { STYLE_GROUPS, stylesIn, styleById, styleOrNone, styleSettings, differsFromStyle } from '../zone/chord-styles';
@@ -1896,6 +1896,7 @@ export function initChords(h: Hooks): void {
   hooks = h;
   // a drums zone's keys reach the drum machine while its kit shows (sheet, or the Tracks dock's tab)
   Zone.kitOnScreen = (zone) => blocksOf(zone).some((b) => (b.querySelector('.cb-kit-row')?.getClientRects().length ?? 0) > 0);
+  Zone.drumHit = (zone) => lightKit(zone, () => blocksOf(zone));
   initBlockEvents();
   initSheet();
 }

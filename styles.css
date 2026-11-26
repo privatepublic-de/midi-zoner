@@ -7938,6 +7938,16 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
     box-shadow: 0 0 5px var(--live);
   }
 }
+/* lights up when its sound is struck (drum-kit-view.ts lightKit(): --hit fades 1 → 0), as the lane's names */
+.chords-block .cb-kit-hit {
+  --hit: 0;
+  width: 8px;
+  height: 8px;
+  margin-left: auto;
+  border-radius: 1px;
+  background: color-mix(in srgb, var(--zone-color) calc(var(--hit) * 100%), #ffffff14);
+  box-shadow: 0 0 calc(var(--hit) * 6px) var(--zone-color);
+}
 .chords-block .cb-kit-row.off {
   .label {
     color: var(--slate-dim);

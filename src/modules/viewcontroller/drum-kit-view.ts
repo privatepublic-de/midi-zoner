@@ -20,7 +20,7 @@ export type CommitZone = (zone: Zone, label: string, change: () => void) => void
 export function kitHTML(): string {
   const rows = SOUNDS.map(
     (name, i) => `
-    <div class="cb-sl cb-kit-row" data-sound="${i}"><span class="label"><a class="cb-kit-on" title="The ${name.toLowerCase()} plays on/off (in this arrangement; off: left out, nothing stands in)"></a>${name}</span>
+    <div class="cb-sl cb-kit-row" data-sound="${i}"><span class="label"><a class="cb-kit-on" title="The ${name.toLowerCase()} plays on/off (in this arrangement; off: left out, nothing stands in)"></a>${name}<span class="cb-kit-hit" title="Lights up when the ${name.toLowerCase()} is struck"></span></span>
       <span class="cb-kit-ctl">
         <input type="number" class="cb-kit-note" min="0" max="127" step="1" tabindex="-1" title="The note the drum machine plays the ${name.toLowerCase()} on">
         <span class="cb-kit-name"></span>
@@ -137,6 +137,39 @@ export async function kitSaveKey(zone: Zone, inp: HTMLInputElement, ev: Keyboard
   toast(`Kit “${escapeHTML(map.name)}” saved`);
   commit(zone, `Drum Kit: ${map.name}`, () => (zone.drumMap = { id: map.id, name: map.name }));
   rerender();
+}
+
+/** How long a struck sound's light takes to fade in the kit (ms) */
+const HIT_FADE_MS = 220;
+/** The drums zones whose kits have lights fading, with the blocks showing them */
+const lit = new Map<Zone, () => HTMLElement[]>();
+let frame = 0;
+
+/** A sound was struck: light its row in every kit showing the zone, fading over HIT_FADE_MS */
+export function lightKit(zone: Zone, blocks: () => HTMLElement[]): void {
+  lit.set(zone, blocks);
+  if (!frame) frame = requestAnimationFrame(drawLights);
+}
+
+function drawLights(): void {
+  frame = 0;
+  const now = performance.now();
+  for (const [zone, blocks] of lit) {
+    let fading = false;
+    const levels = zone.drumLights.map((h) => {
+      const f = Math.max(0, 1 - (now - h.at) / HIT_FADE_MS);
+      if (f > 0) fading = true;
+      return f * (0.6 + (0.4 * h.v) / 127);
+    });
+    for (const b of blocks())
+      b.querySelectorAll<HTMLElement>('.cb-kit-row').forEach((row) => {
+        const level = levels[Number(row.dataset.sound)] ?? 0;
+        const dot = row.querySelector<HTMLElement>('.cb-kit-hit');
+        if (dot) dot.style.setProperty('--hit', level.toFixed(3));
+      });
+    if (!fading) lit.delete(zone);
+  }
+  if (lit.size) frame = requestAnimationFrame(drawLights);
 }
 
 /** A note or channel field changed */
