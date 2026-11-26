@@ -211,24 +211,46 @@ export function fillBar(bar: number, o: DrumOptions): boolean {
   return false;
 }
 
-/** A fill over the bar's last beat (two when it has four or more and closes 8 bars or plays busy): snare runs, no toms */
+/**
+ * Fill figures per beat, one letter per 16th: S accent, s ghost (snare), K kick, B kick and snare,
+ * . rest. A drummer's fill has space, accents and ghosts, not an even stream of equal 16ths: the
+ * beat into the next 1 has the figure, a beat before it leads in lightly. Plain ones (8ths) for a
+ * sparse groove, busier ones as Busy goes up.
+ */
+const FILL_LEAD = { plain: ['K.S.', 'S...', 'K.s.', '..S.'], busy: ['S.sK', 'K.Ss', 's.S.', 'Ks.S', 'S..s'] };
+const FILL_LAST = { plain: ['S.S.', 'K.S.', '.sS.', 'B.S.'], busy: ['S.SS', 'SsSs', 'K.SS', 's.SK', 'SsKS', '.SsS'] };
+/** Triplets over the last beat (3 per beat, x/4 only) */
+const FILL_TRIPLETS = ['SsS', 'sSS', 'KSS'];
+
+/** A fill over the bar's last beat (two when it has four or more and closes 8 bars or plays busy): snare and kick figures, no toms */
 function fillCands(p: Plan, bar: number, o: DrumOptions, long: boolean): { from: number; cands: Cand[] } {
   const g = p.groups.length;
   const win = g >= 4 && long ? 2 : 1;
   const from = p.groups[g - win].at;
-  const w = p.len - from;
-  const shape = Math.floor(hashRoll(o.seed + 5119, bar, 3, 0) * 4);
-  const step = shape === 3 ? 8 : o.busy < 0.35 ? 12 : 6;
-  const n = Math.max(1, Math.floor(w / step));
+  const roll = (k: number) => hashRoll(o.seed + 5119, bar, k, 0);
+  const pick = <T>(list: T[], k: number) => list[Math.floor(roll(k) * list.length) % list.length];
+  const busy = roll(1) < 0.25 + 0.7 * o.busy;
   const cands: Cand[] = [];
-  for (let i = 0; i < n; i++) {
-    const at = from + i * step;
-    const v = Math.round(62 + (46 * i) / Math.max(1, n - 1));
-    let s = SNARE;
-    if (shape === 1 && i % 2 === 1 && step === 6) continue; // 8ths
-    if (shape === 2 && i % 4 === 0) s = KICK;
-    cands.push({ s, at, v, r: 0, fill: true });
-    if ((shape === 1 || shape === 3) && i === n - 1) cands.push({ s: KICK, at, v: v - 6, r: 0, fill: true });
+  const hit = (code: string, at: number, lift: number) => {
+    const v = (code === 'S' || code === 'B' ? 96 : code === 'K' ? 88 : 46) + lift + Math.round((roll(40 + at) - 0.5) * 8);
+    if (code === 'S' || code === 's' || code === 'B') cands.push({ s: SNARE, at, v, r: 0, fill: true });
+    if (code === 'K' || code === 'B') cands.push({ s: KICK, at, v: v - 4, r: 0, fill: true });
+  };
+  for (let w = g - win; w < g; w++) {
+    const grp = p.groups[w];
+    const last = w === g - 1;
+    const n = Math.round(grp.len / 6);
+    const lift = last ? 6 : 0;
+    if (last && grp.len === 24 && roll(2) < 0.25) {
+      [...pick(FILL_TRIPLETS, 3)].forEach((c, i) => hit(c, grp.at + i * 8, lift));
+      continue;
+    }
+    const lists = last ? FILL_LAST : FILL_LEAD;
+    const cell = pick(busy ? lists.busy : lists.plain, last ? 4 : 5);
+    // longer groups (x/8: 3 8ths) lead in with the start of a lighter figure, shorter take the cell's end
+    let fig = n > 4 ? pick(FILL_LEAD.plain, 6).slice(0, n - 4) + cell : cell.slice(4 - n);
+    if (last && !/[SsB]/.test(fig.slice(-2))) fig = fig.slice(0, n - 2) + 'S.';
+    [...fig].forEach((c, i) => c !== '.' && hit(c, grp.at + i * 6, lift));
   }
   return { from, cands };
 }

@@ -413,6 +413,14 @@ function updateCardTakes(zone: Zone, el: HTMLElement): void {
   const plate = el.querySelector('.mini-lane .lane-takes') as HTMLElement | null;
   if (!plate) return;
   const takes = takeStore.of(zone.id);
+  // a drums zone records no takes and plays none along: takes from before it played drums wait unseen
+  if (zone.chords?.part === 'drums') {
+    if (cardTakesKeys.get(el) !== 'drums') {
+      cardTakesKeys.set(el, 'drums');
+      plate.style.display = 'none';
+    }
+    return;
+  }
   const recording = timeline.running && takeStore.isRecording(zone.id);
   const take = takes.length ? takeStore.shownTake(zone.id) : null;
   const index = take ? takes.length - takeStore.shownIndex(zone.id) : 0;
@@ -608,9 +616,9 @@ function laneHeight(zone: Zone): number {
   return 56;
 }
 
-/** The track's take lane above the song, once it has takes or one is being recorded */
+/** The track's take lane above the song, once it has takes or one is being recorded (never on a drums zone) */
 function hasTakeLane(zone: Zone): boolean {
-  return zone.hasRecorded;
+  return zone.hasRecorded && zone.chords?.part !== 'drums';
 }
 
 /** Whether a mouse y on a lane is in its take lane (presses there pick bars) */
