@@ -154,9 +154,9 @@ const CHORD_ANSWER_HITS = 6;
 const CHORD_HIT_MIN = PPQ / 4;
 const CHORD_HIT_MAX = (PPQ * 3) / 4;
 const CHORD_LICK_OVER = 4;
-/** Its hits are pulled this far towards 8th triplets (ticks; 8 at 24 PPQ) */
-const CHORD_HIT_GRID = PPQ / 3;
-const CHORD_HIT_PULL = 0.5;
+/** Its hits go to the nearest 16th or 8th triplet (ticks from the bar's 1; 6 and 8 at 24 PPQ); one played further off than this is left out, and a phrase mostly played so isn't answered */
+const CHORD_HIT_GRIDS = [PPQ / 4, PPQ / 3];
+const CHORD_HIT_OFF = 2;
 /** Hits count as an 8th apart this much early (loosely played 8ths) */
 const RIFF_LOOSE = 3;
 /** The chord's first hit under an answer this much softer */
@@ -1142,7 +1142,7 @@ export class LiveChords {
     line = oneVoice(line).filter((x) => x.t >= Math.max(now, after) - 0.5);
     // a bass's fill a little under the line; the chords answer with the phrase's rhythm (`chordHits()`)
     if (bass) line = softened(line);
-    else line = chordHits(line, bar, answer ? CHORD_HIT_PULL : 0);
+    else line = chordHits(line, bar, !!answer);
     const mean = line.reduce((a, x) => a + x.v, 0) / Math.max(1, line.length);
     if (line.length < 2) return null;
     const v = this.voiceOf(f);
@@ -1300,15 +1300,20 @@ export class LiveChords {
   }
 }
 
-/** A chords zone's answer: the phrase's rhythm, pulled towards triplets, as hits at least an 8th apart (the first of close ones), a few, short to a dotted 8th */
-function chordHits(notes: LickNote[], bar: number, pull: number): LickNote[] {
-  // an answer pulled part of the way towards 8th triplets (from the bar's 1): a triplet feel, the line's own
-  // timing still in it; playing along with you, as you play it
-  const line = notes.map((x) => {
-    const b = Math.floor(x.t / bar) * bar;
-    const g = b + Math.round((x.t - b) / CHORD_HIT_GRID) * CHORD_HIT_GRID;
-    return { ...x, t: x.t + (g - x.t) * pull };
-  });
+/** A chords zone's answer: the phrase's rhythm on the nearest 16th or 8th triplet, as hits at least an 8th apart (the first of close ones), a few, short to a dotted 8th. Playing along (`snap` false) keeps your timing */
+function chordHits(notes: LickNote[], bar: number, snap: boolean): LickNote[] {
+  // an answer: each hit on the nearest 16th or 8th triplet from the bar's 1 (a stab between them sounds
+  // like a mistake); one played far from both is left out, and a phrase mostly played so isn't answered
+  let line = notes;
+  if (snap) {
+    line = [];
+    for (const x of notes) {
+      const b = Math.floor(x.t / bar) * bar;
+      const g = b + CHORD_HIT_GRIDS.map((step) => Math.round((x.t - b) / step) * step).reduce((a, y) => (Math.abs(y - (x.t - b)) < Math.abs(a - (x.t - b)) ? y : a));
+      if (Math.abs(g - x.t) <= CHORD_HIT_OFF) line.push({ ...x, t: g });
+    }
+    if (line.length < notes.length / 2) return [];
+  }
   const kept: LickNote[] = [];
   for (const x of line) if (!kept.length || x.t - kept[kept.length - 1].t >= PPQ / 2 - RIFF_LOOSE) kept.push(x);
   return kept.slice(0, CHORD_ANSWER_HITS).map((x, i, a) => {
