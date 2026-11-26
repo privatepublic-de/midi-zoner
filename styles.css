@@ -8005,9 +8005,15 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
   height: 22px;
   padding: 0 8px;
   box-sizing: border-box;
-  .material-icons {
-    font-size: 15px;
-  }
+  /* words only like the panels' heading buttons, but the card's way in: the lit switches' zone
+     wash and frame, bright text of the usual weight (Nov 27, the user's pick from mocks; was a
+     pencil icon) */
+  background: color-mix(in srgb, var(--zone-color) 24%, var(--slate-raise));
+  border-color: color-mix(in srgb, var(--zone-color) 60%, var(--slate-line));
+  color: var(--text-base-color);
+}
+.chords-sum .cs-edit:hover {
+  background: color-mix(in srgb, var(--zone-color) 36%, var(--slate-raise));
 }
 /* the Chords sheet: a panel over the cards, one size for every zone and setting (the largest
    layout, a chords zone choosing the chords: pads and both More columns, 1269px, Which chords and

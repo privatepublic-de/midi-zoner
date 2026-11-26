@@ -1500,7 +1500,7 @@ function renderSummary(zone: Zone): void {
       // no "Chords" / "Bass" first: the switch above names it (Nov 21, the user's pick from mocks);
       // Edit right after the words, so the card's corner stays the zone number's (Nov 25, ditto)
       [...words, from].join('<span class="cs-sep">·</span>') +
-      `<a class="lightButton cs-edit" title="Set up the ${part}: who it follows, style, ${part === 'drums' ? 'beat, pads and kit' : 'rhythm, pads and more'} (double-click the row)"><i class="material-icons">edit</i>Edit</a>`;
+      `<a class="lightButton cs-edit" title="Set up the ${part}: who it follows, style, ${part === 'drums' ? 'beat, pads and kit' : 'rhythm, pads and more'} (double-click the row)">Edit ${part}</a>`;
   }
   el.title = `${PART_NAME[part]} of this zone (double-click: edit)`;
 }
