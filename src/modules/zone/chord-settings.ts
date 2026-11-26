@@ -44,6 +44,8 @@ export interface ChordSettings {
   beat: number; // drums: index in BEATS (drums.ts)
   busy: number; // drums: 0 sparse … 1 busy
   fills: number; // drums: 0 never … 1 often
+  sounds: number; // drums: which sounds play, a bit per sound of drum-kit.ts SOUNDS (63 = all); kept through a style
+  timeon: number; // drums: the cymbal keeping time, 0 the beat's own, 1 the hats, 2 the ride (TIME_ON)
   seed: number; // 0 = the best ("Other chords" counts up)
   /** the style it was set from (chord-styles.ts; '' none) */
   style: string;
@@ -73,6 +75,8 @@ export const DEFAULT_CHORD_SETTINGS: ChordSettings = {
   beat: 0,
   busy: 0.5,
   fills: 0.3,
+  sounds: 63,
+  timeon: 0,
   seed: 0,
   style: ''
 };
@@ -118,6 +122,8 @@ export function chordSettingsFrom(x: unknown): ChordSettings {
     beat: typeof o.beat === 'number' && Number.isInteger(o.beat) && o.beat >= 0 && o.beat < BEATS.length ? o.beat : 0,
     busy: clamp01(o.busy, d.busy),
     fills: clamp01(o.fills, d.fills),
+    sounds: typeof o.sounds === 'number' && Number.isInteger(o.sounds) && o.sounds >= 0 && o.sounds <= 63 ? o.sounds : 63,
+    timeon: o.timeon === 1 || o.timeon === 2 ? o.timeon : 0,
     seed,
     style: typeof o.style === 'string' && /^[a-z]{1,16}$/.test(o.style) ? o.style : ''
   };

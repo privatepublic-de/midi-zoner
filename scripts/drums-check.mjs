@@ -144,6 +144,26 @@ for (const meter of METERS) {
   console.log(`LiveChords: ${ons.length} drum hits over 12 bars with chord changes mid-bar`);
 }
 
+// sounds switched off are left out (nothing else changes), and the time moves to the other cymbal
+for (const meter of METERS) {
+  const span = { t: 0, end: BARS * barTicks(meter) };
+  D.BEATS.forEach((name, beat) => {
+    const tag = `${name} ${meterLabel(meter)}`;
+    const all = D.drumsOf(span, base(beat, { fills: 1 }), { meter });
+    const noHats = D.drumsOf(span, base(beat, { fills: 1, sounds: 63 & ~(1 << K.HAT) & ~(1 << K.RIDE) }), { meter });
+    const want = all.filter((h) => h.s !== K.HAT && h.s !== K.RIDE).map(key).join();
+    if (noHats.map(key).join() !== want) fail(`${tag}: switching hat and ride off changes other sounds`);
+    const own = D.beatTimeOn(beat);
+    const other = own === 1 ? 2 : 1;
+    const moved = D.drumsOf(span, base(beat, { timeOn: other }), { meter });
+    const from = other === 2 ? K.HAT : K.RIDE;
+    const to = other === 2 ? K.RIDE : K.HAT;
+    if (moved.some((h) => h.s === from)) fail(`${tag}: time on ${other === 2 ? 'ride' : 'hats'} still plays the other cymbal`);
+    if (!moved.some((h) => h.s === to)) fail(`${tag}: time on ${other === 2 ? 'ride' : 'hats'} plays none`);
+    if (D.drumsOf(span, base(beat, { timeOn: own }), { meter }).map(key).join() !== D.drumsOf(span, base(beat), { meter }).map(key).join()) fail(`${tag}: its own cymbal chosen changes the beat`);
+  });
+}
+
 // the kit
 const kit = K.kitFrom({ sounds: [{ note: 36 }, { note: 300 }, { note: 37, channel: 10 }, 'x', { note: 42, channel: 0 }] });
 if (kit.sounds[1].note !== 38 || kit.sounds[2].ch !== 9 || kit.sounds[3].note !== 42 || kit.sounds[4].ch !== -1 || kit.sounds[5].note !== 51) fail(`kitFrom: ${JSON.stringify(kit)}`);

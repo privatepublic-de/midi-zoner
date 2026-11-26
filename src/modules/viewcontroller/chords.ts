@@ -21,8 +21,8 @@ import { toast } from './toast';
 import { harmonize, progress, segmentsOf, chordName, keyName, RHYTHMS, RHYTHM_ORDER, DOTTED, SPARSE, BASS_OFFBEATS, BASS_COMPING, BASS_SPARSE, POWER_BELOW, FREE_FROM, LineNote, Chord, Key, HarmonyOptions, SegmentHint, HintSpan, chordOfNotes, hintsPerSegment, SUSTAINS } from '../zone/harmonize';
 import { LiveChords, HeardNote, Follower, Send, heardChords, HEARD_BARS, PEDAL } from '../zone/live-chords';
 import { SUSTAIN } from '../zone/gestures';
-import { drumOptions } from '../zone/drums';
-import { BEATS, BEAT_ORDER } from '../zone/drum-kit';
+import { drumOptions, beatTimeOn } from '../zone/drums';
+import { BEATS, BEAT_ORDER, SOUNDS } from '../zone/drum-kit';
 import { kitHTML, syncKit, kitFieldChanged, kitClick, kitSelectChanged, kitSaveKey, learnDrumNote, CommitZone } from './drum-kit-view';
 import { PART_NAME, ChordPart, ChordPlan, ChordSettings, DEFAULT_CHORD_SETTINGS, harmonyOptions, loopSig, BASS_RHYTHM_ORDER, rhythmFor, rhythmName } from '../zone/chord-settings';
 import MIDI from '../midi';
@@ -1143,6 +1143,7 @@ function drawBlock(zone: Zone, el: HTMLElement): void {
   el.querySelectorAll<HTMLElement>('.cb-strum a').forEach((a) => a.classList.toggle('on', Number(a.dataset.strum) === s.strum));
   el.querySelectorAll<HTMLElement>('.cb-sustain a').forEach((a) => a.classList.toggle('on', Number(a.dataset.sustain) === s.sustain));
   el.querySelectorAll<HTMLElement>('.cb-flags a').forEach((a) => a.classList.toggle('on', s[a.dataset.flag as 'blues' | 'subs'] === 1));
+  el.querySelectorAll<HTMLElement>('.cb-timeon a').forEach((a) => a.classList.toggle('on', Number(a.dataset.timeon) === (s.timeon || beatTimeOn(s.beat))));
   el.querySelectorAll<HTMLElement>('.cb-pedal a').forEach((a) => a.classList.toggle('on', Number(a.dataset.pedal) === s.pedal));
   el.querySelectorAll<HTMLElement>('.cb-wait a').forEach((a) => a.classList.toggle('on', Number(a.dataset.wait) === s.wait));
   const sw = el.querySelector<HTMLInputElement>('input[data-swing]');
@@ -1255,6 +1256,8 @@ function blockHTML(zone: Zone): string {
       <div class="cb-segs cb-flags"><a data-flag="blues">Blues 7ths</a><a data-flag="subs">Jazz subs</a></div></div>`;
   const pedalRow = `<div class="cb-sl" title="Pedal point: the bass holds the key's tonic under the chords; only a chord with a tone a half step above it gets its own root"><span class="label">Pedal</span>
       <div class="cb-segs cb-pedal"><a data-pedal="0">Off</a><a data-pedal="1">On</a></div></div>`;
+  const timeOnRow = `<div class="cb-sl" title="The cymbal keeping time: the closed hats or the ride (open hats stay). Each beat has its own until you choose; with the sound switched off in the kit, the time is left out"><span class="label">Time on</span>
+      <div class="cb-segs cb-timeon"><a data-timeon="1">Hats</a><a data-timeon="2">Ride</a></div></div>`;
   const strumRow = `<div class="cb-sl" title="Notes of a chord one after another, quickly, as on a guitar: Down plays the low notes first, Up the high ones first (lighter), Down &amp; up downstrokes on the beats and upstrokes between"><span class="label">Strum</span>
       <div class="cb-segs cb-strum">${STRUMS.map((name, i) => `<a data-strum="${i}">${escapeHTML(name)}</a>`).join('')}</div></div>`;
   const sustainRow = `<div class="cb-sl" title="The sustain pedal (CC 64), worked as a keyboard player in a band does. Chord: down just after a chord comes in, up right before the next. Beats: lifted and pressed again on every beat. Accents: down on the loudest hits, which ring, up on the softer ones. Strong beats: rings over the bar's 1 and its middle (1 and 3 in 4/4), lifted on the other beats. For devices that answer the sustain pedal"><span class="label">Sustain</span>
@@ -1277,7 +1280,7 @@ function blockHTML(zone: Zone): string {
     part === 'chords'
       ? strumRow + slider(row('unfold')) + sustainRow + swingRow + slider(row('accents')) + slider(row('vary'))
       : drums
-        ? swingRow + slider(row('accents')) + slider(row('fills'))
+        ? swingRow + slider(row('accents')) + slider(row('fills')) + timeOnRow
         : swingRow + slider(row('accents')) + pedalRow;
   const chordsGroup =
     part === 'chords'
@@ -1361,7 +1364,7 @@ function resetToStyle(zone: Zone): void {
   if (!zone.chords) return;
   const st = styleOrNone(zone.chordSet.style);
   const s = zone.chordSet;
-  const want: ChordSettings = { ...styleSettings(st, zone.chords.part), sustain: s.sustain, licks: s.licks, seed: s.seed };
+  const want: ChordSettings = { ...styleSettings(st, zone.chords.part), sustain: s.sustain, licks: s.licks, sounds: s.sounds, seed: s.seed };
   setSettings(zone, want, st.id ? `Reset to ${st.name}` : 'Reset to Defaults', () => (zone.swingAmount = st.swing ?? 0));
 }
 
@@ -1395,7 +1398,7 @@ function applyStyle(zone: Zone, id: string): void {
     `Style: ${style.name}`,
     () => {
       for (const z of targets) {
-        z.chordSet = { ...styleSettings(style, z.chords!.part), sustain: z.chordSet.sustain, licks: z.chordSet.licks };
+        z.chordSet = { ...styleSettings(style, z.chords!.part), sustain: z.chordSet.sustain, licks: z.chordSet.licks, sounds: z.chordSet.sounds };
         z.swingAmount = style.swing ?? 0;
       }
       const src = line && lineOf(line);
@@ -1714,6 +1717,20 @@ function initBlockEvents(): void {
     if (!t.closest?.('.chords-block')) return;
     const zone = zoneOfEl(t);
     if (!zone?.chords) return;
+    const ko = t.closest<HTMLElement>('.cb-kit-on');
+    if (ko) {
+      const i = Number(ko.closest<HTMLElement>('.cb-kit-row')?.dataset.sound);
+      if (!(i >= 0 && i < SOUNDS.length)) return;
+      const sounds = zone.chordSet.sounds ^ (1 << i);
+      setSettings(zone, { sounds }, `Drums: ${SOUNDS[i]} ${(sounds >> i) & 1 ? 'On' : 'Off'}`);
+      return;
+    }
+    const to = t.closest<HTMLElement>('.cb-timeon a');
+    if (to) {
+      const i = Number(to.dataset.timeon);
+      if (i !== (zone.chordSet.timeon || beatTimeOn(zone.chordSet.beat))) setSettings(zone, { timeon: i }, `Drums: Time on ${i === 2 ? 'Ride' : 'Hats'}`);
+      return;
+    }
     const fl = t.closest<HTMLElement>('.cb-flags a');
     if (fl) {
       const k = fl.dataset.flag === 'subs' ? 'subs' : 'blues';

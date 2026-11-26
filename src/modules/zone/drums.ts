@@ -45,6 +45,15 @@ export interface DrumOptions {
   quiet?: number;
   /** rolls while waiting (LiveChords.waitSalt) */
   salt?: number;
+  /** which sounds play, a bit per sound (63 or none: all); the others are left out, nothing stands in */
+  sounds?: number;
+  /** the cymbal keeping time: 0 the beat's own, 1 the hats, 2 the ride */
+  timeOn?: number;
+}
+
+/** The cymbal a beat keeps time on by itself: 1 the hats, 2 the ride (Shuffle and Sparse ride) */
+export function beatTimeOn(beat: number): 1 | 2 {
+  return beat === SHUFFLE || beat === SPARSE_BEAT ? 2 : 1;
 }
 
 export interface DrumCtx {
@@ -315,6 +324,13 @@ function barHits(bar: number, p: Plan, o: DrumOptions, ctx: DrumCtx, from: numbe
     for (const c of cands) if (c.s === KICK && c.at === 0) c.v += 10;
   }
 
+  // the time on the other cymbal: closed hats become the ride or the ride closed hats (open hats stay)
+  const timeOn = o.timeOn === 1 || o.timeOn === 2 ? o.timeOn : beatTimeOn(beat);
+  if (timeOn !== beatTimeOn(beat)) {
+    const from = timeOn === 2 ? HAT : RIDE;
+    cands = cands.map((c) => (c.s === from ? { ...c, s: timeOn === 2 ? RIDE : HAT } : c));
+  }
+
   // one hat per place (an open one wins), one hit per sound and place
   const byPlace = new Map<string, Cand>();
   for (const c of cands) {
@@ -399,16 +415,17 @@ function barHits(bar: number, p: Plan, o: DrumOptions, ctx: DrumCtx, from: numbe
 export function drumsOf(span: { t: number; end: number }, o: DrumOptions, ctx: DrumCtx): DrumHit[] {
   const p = planOf(ctx.meter);
   const first = Math.floor(span.t / p.len);
+  const plays = (h: DrumHit) => o.sounds === undefined || ((o.sounds >> h.s) & 1) === 1;
   if (ctx.ending === 'final' || ctx.ending === 'open') {
     const at = first * p.len;
-    return at >= span.t - 0.01 && at < span.end ? endingHits(at, p, ctx.ending === 'open') : [];
+    return at >= span.t - 0.01 && at < span.end ? endingHits(at, p, ctx.ending === 'open').filter(plays) : [];
   }
   const out: DrumHit[] = [];
   for (let bar = first; bar * p.len < span.end; bar++) out.push(...barHits(bar, p, o, ctx, span.t, span.end));
-  return out;
+  return o.sounds === undefined || o.sounds === 63 ? out : out.filter(plays);
 }
 
 /** The engine's drum options from a drums zone's settings */
-export function drumOptions(s: Pick<ChordSettings, 'beat' | 'busy' | 'sync' | 'bark' | 'vary' | 'accents' | 'fills' | 'seed'>, swing: number): DrumOptions {
-  return { beat: s.beat, busy: s.busy, sync: s.sync, punch: s.bark, loose: s.vary, accents: s.accents * 2 - 1, fills: s.fills, swing, seed: s.seed };
+export function drumOptions(s: Pick<ChordSettings, 'beat' | 'busy' | 'sync' | 'bark' | 'vary' | 'accents' | 'fills' | 'seed' | 'sounds' | 'timeon'>, swing: number): DrumOptions {
+  return { beat: s.beat, busy: s.busy, sync: s.sync, punch: s.bark, loose: s.vary, accents: s.accents * 2 - 1, fills: s.fills, swing, seed: s.seed, sounds: s.sounds, timeOn: s.timeon };
 }

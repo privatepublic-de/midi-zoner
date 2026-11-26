@@ -1606,12 +1606,15 @@ function drawKitNames(
     const hit = zone.drumLights[sound];
     const lit = Math.max(0, 1 - (now - hit.at) / KIT_LIT_MS) * (0.4 + (0.6 * hit.v) / 127);
     const y = rowY(SOUNDS.length - 1 - sound) + noteH / 2;
+    // a sound switched off in the kit: its name faint, no light
+    const off = ((zone.chordSet.sounds >> sound) & 1) === 0;
     g.fillStyle = lit > 0 ? colour : '#ffffff1a';
-    g.globalAlpha = lit > 0 ? 0.35 + 0.65 * lit : 1;
+    g.globalAlpha = lit > 0 ? 0.35 + 0.65 * lit : off ? 0 : 1;
     g.fillRect(5, Math.round(y - 2.5), 5, 5);
-    g.globalAlpha = 1;
+    g.globalAlpha = off && lit <= 0 ? 0.4 : 1;
     g.fillStyle = lit > 0 ? '#e7eaee' : DIM_TEXT;
     g.fillText(name === 'Side stick' ? 'Stick' : name === 'Closed hat' ? 'Hat' : name === 'Open hat' ? 'Open' : name, 14, y + 0.5);
+    g.globalAlpha = 1;
   });
   g.textBaseline = 'alphabetic';
 }

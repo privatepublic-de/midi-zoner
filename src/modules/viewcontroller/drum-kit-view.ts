@@ -1,7 +1,8 @@
 /**
  * A drums zone's kit in its block (Chords sheet, the dock's tab): one row per sound with its note
  * (number and name), its channel (empty: the zone's), Learn (the next note played on any input)
- * and Play (a test hit); the Kit menu picks a kit file (modules/drum-maps.ts). Every change is one
+ * and Play (a test hit), and a switch before its name: whether it plays (per arrangement, the
+ * zone's chordSet.sounds; chords.ts handles the click); the Kit menu picks a kit file (modules/drum-maps.ts). Every change is one
  * undo step; fields are written only while not focused.
  */
 import { ipcRenderer } from 'electron';
@@ -19,7 +20,7 @@ export type CommitZone = (zone: Zone, label: string, change: () => void) => void
 export function kitHTML(): string {
   const rows = SOUNDS.map(
     (name, i) => `
-    <div class="cb-sl cb-kit-row" data-sound="${i}"><span class="label">${name}</span>
+    <div class="cb-sl cb-kit-row" data-sound="${i}"><span class="label"><a class="cb-kit-on" title="The ${name.toLowerCase()} plays on/off (in this arrangement; off: left out, nothing stands in)"></a>${name}</span>
       <span class="cb-kit-ctl">
         <input type="number" class="cb-kit-note" min="0" max="127" step="1" tabindex="-1" title="The note the drum machine plays the ${name.toLowerCase()} on">
         <span class="cb-kit-name"></span>
@@ -48,6 +49,9 @@ export function syncKit(el: HTMLElement, zone: Zone): void {
     const text = Note.display(s.note);
     if (name.textContent !== text) name.textContent = text;
     row.querySelector<HTMLElement>('.cb-kit-learn')!.classList.toggle('on', zone.midiLearnDrumSound === i);
+    const plays = ((zone.chordSet.sounds >> i) & 1) === 1;
+    row.classList.toggle('off', !plays);
+    row.querySelector<HTMLElement>('.cb-kit-on')!.classList.toggle('on', plays);
   });
   const sel = el.querySelector<HTMLSelectElement>('.cb-kit-sel');
   if (sel && document.activeElement !== sel) {

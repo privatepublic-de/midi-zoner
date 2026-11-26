@@ -215,7 +215,7 @@ export function differsFromStyle(s: ChordSettings, part: ChordPart): boolean {
   const style = styleOrNone(s.style);
   const want = styleSettings(style, part);
   return (Object.keys(want) as (keyof ChordSettings)[]).some(
-    // Sustain and licks are the player's habits, kept through a style (applyStyle())
-    (k) => k !== 'seed' && k !== 'style' && k !== 'sustain' && k !== 'licks' && Math.abs((want[k] as number) - (s[k] as number)) > 0.001
+    // Sustain, licks and the drum sounds switched on are the player's habits (or the drum machine's), kept through a style (applyStyle())
+    (k) => k !== 'seed' && k !== 'style' && k !== 'sustain' && k !== 'licks' && k !== 'sounds' && Math.abs((want[k] as number) - (s[k] as number)) > 0.001
   );
 }
