@@ -1877,6 +1877,8 @@ export function drumNoteLearned(zone: Zone, note: number): void {
 
 export function initChords(h: Hooks): void {
   hooks = h;
+  // a drums zone's keys reach the drum machine while its kit shows (sheet, or the Tracks dock's tab)
+  Zone.kitOnScreen = (zone) => blocksOf(zone).some((b) => (b.querySelector('.cb-kit-row')?.getClientRects().length ?? 0) > 0);
   initBlockEvents();
   initSheet();
 }

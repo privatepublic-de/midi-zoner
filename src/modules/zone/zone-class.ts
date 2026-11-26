@@ -179,6 +179,10 @@ export class Zone {
   midiLearnDrumSound: number | null = null;
   /** drum hits sounding: sound → the note and channel they went out on (a kit edited meanwhile hangs nothing) */
   private drumSounding = new Map<number, { note: number; ch: number }>();
+  /** Each sound's last hit (performance.now(), velocity): the lane's names light up with it */
+  drumLights = [0, 0, 0, 0, 0, 0].map(() => ({ at: -Infinity, v: 0 }));
+  /** Whether this drums zone's kit is on screen (set by the view): only then keys pass to the drum machine */
+  static kitOnScreen: (zone: Zone) => boolean = () => false;
   /** The controller page shown (pages: PAGE entries in cc_controllers) */
   ccPage = 0;
   selectedCCIndex = 0;
@@ -725,8 +729,11 @@ export class Zone {
       }
     }
     this.midi.send(msg, portId, timestamp);
-    // a playing take's notes count as played (chords zones hear them from inputHistory)
-    if (noteOn) this.noteHistory.noteOn(msg[1], msg[2], live || this.takeLive, this.takeLive);
+    // a playing take's notes count as played (chords zones hear them from inputHistory);
+    // a drums zone's history is by sound (playDrum()), the lane's rows
+    if (this.chords?.part === 'drums') {
+      // nothing
+    } else if (noteOn) this.noteHistory.noteOn(msg[1], msg[2], live || this.takeLive, this.takeLive);
     else if (status === MIDI.MESSAGE.NOTE_ON || status === MIDI.MESSAGE.NOTE_OFF) this.noteHistory.noteOff(msg[1]);
     if (!noteOn || this.ledTimer !== null) return;
     const body = document.body.classList;
@@ -812,12 +819,17 @@ export class Zone {
     timestamp?: number,
     loopChannel = -1
   ): string | void {
-    // a drums zone passes keys (to find which note plays which sound) and CCs, but not bend or
-    // aftertouch: drum machines have no use for them, some map them to pitch or filter
+    // a drums zone passes keys only while its kit is on screen (to find which note plays which
+    // sound; else the line played for another zone would reach the drum machine; note-offs always,
+    // so nothing hangs when the kit closes), CCs, but not bend or aftertouch: drum machines have no
+    // use for them, some map them to pitch or filter
     if (
       !fromSequencer &&
       this.chords?.part === 'drums' &&
-      (message === MIDI.MESSAGE.PITCH_BEND || message === MIDI.MESSAGE.CHANNEL_PRESSURE || message === MIDI.MESSAGE.NOTE_PRESSURE)
+      (message === MIDI.MESSAGE.PITCH_BEND ||
+        message === MIDI.MESSAGE.CHANNEL_PRESSURE ||
+        message === MIDI.MESSAGE.NOTE_PRESSURE ||
+        (message === MIDI.MESSAGE.NOTE_ON && data[2] > 0 && !Zone.kitOnScreen(this)))
     )
       return;
     // MPE: the input channel of a message from the keyboard (-1: not MPE)
@@ -836,7 +848,7 @@ export class Zone {
     }
     // What is played into the zone, also while it's muted or silenced by a solo: chords zones
     // following it hear it (they play to the line, not to what this zone sends)
-    if (!fromSequencer && loopChannel < 0 && (message === MIDI.MESSAGE.NOTE_ON || message === MIDI.MESSAGE.NOTE_OFF)) {
+    if (!fromSequencer && loopChannel < 0 && this.chords?.part !== 'drums' && (message === MIDI.MESSAGE.NOTE_ON || message === MIDI.MESSAGE.NOTE_OFF)) {
       this.recordInput(message === MIDI.MESSAGE.NOTE_ON && data[2] > 0, data[1], data[2]);
     }
     // Pass note-off through for actively sounding keyboard notes even when zone is disabled,
@@ -2287,7 +2299,8 @@ export class Zone {
    * an MPE key (`mpeCh`, its member channel) brings its expression along
    */
   private recordTakeNote(pitch: number, velo: number, mpeCh = -1): void {
-    if (!timeline.running) return;
+    // a drums zone keeps no takes: keys only pass to check the kit
+    if (!timeline.running || this.chords?.part === 'drums') return;
     const now = nowTick();
     const owners = [this.looper.noteOn(now - timeline.sectionStart, pitch, velo), takeStore.noteOn(this.id, now, pitch, velo)];
     if (mpeCh < 0) return;
@@ -2384,7 +2397,7 @@ export class Zone {
 
   /** A key released: its note ends in the take and in the looper's input */
   private recordNoteOff(pitch: number): void {
-    if (!timeline.running) return;
+    if (!timeline.running || this.chords?.part === 'drums') return;
     const now = nowTick();
     this.looper.noteOff(now - timeline.sectionStart, pitch);
     takeStore.noteOff(this.id, now, pitch);
@@ -2748,6 +2761,7 @@ export class Zone {
     if (was) {
       this.sendOut(Uint8Array.from([MIDI.MESSAGE.NOTE_OFF + was.ch, was.note, 0]), this.outputPortId);
       this.drumSounding.delete(sound);
+      this.noteHistory.noteOff(sound);
     }
     if (!on) return;
     const s = this.drumKit.sounds[sound];
@@ -2758,9 +2772,14 @@ export class Zone {
       if (w.note !== s.note || w.ch !== ch) continue;
       this.sendOut(Uint8Array.from([MIDI.MESSAGE.NOTE_OFF + ch, s.note, 0]), this.outputPortId);
       this.drumSounding.delete(other);
+      this.noteHistory.noteOff(other);
     }
-    this.sendOut(Uint8Array.from([MIDI.MESSAGE.NOTE_ON + ch, s.note, Math.max(1, Math.min(127, Math.round(velo)))]), this.outputPortId);
+    const v = Math.max(1, Math.min(127, Math.round(velo)));
+    this.sendOut(Uint8Array.from([MIDI.MESSAGE.NOTE_ON + ch, s.note, v]), this.outputPortId);
     this.drumSounding.set(sound, { note: s.note, ch });
+    // the lane draws it in its sound's row, its name lights up
+    this.noteHistory.noteOn(sound, v);
+    this.drumLights[sound] = { at: performance.now(), v };
   }
 
   /** A kit row's test: the sound, short */

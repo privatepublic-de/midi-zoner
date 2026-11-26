@@ -8500,3 +8500,8 @@ body.track-view:not(.minimized) #zones > .zone {
     &::before { background: color-mix(in srgb, var(--live) 40%, #3b4047); box-shadow: none; }
   }
 }
+
+/* a drums zone's mini lane: a row per sound, named on its left (track-view.ts drawKitNames()) */
+.zone.chords-drums .mini-lane {
+  height: 60px;
+}

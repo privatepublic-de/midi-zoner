@@ -7,6 +7,7 @@ import type { NoteCurveJSON, CurveSeries } from '../zone/interfaces';
 import { CurveCursor } from '../zone/note-curve';
 import { timeline, sessionNow, songNow, nowTick, timelineMeter, countInNow, NoteHistory } from '../timeline';
 import { Meter, DEFAULT_METER, barTicks, beatLines, snapToBeat, positionLabel, meterLabel, sameMeter } from '../meter';
+import { SOUNDS } from '../zone/drum-kit';
 import { Take } from '../zone/take';
 import { pedalSpans, SUSTAIN } from '../zone/gestures';
 import type { GesturesJSON } from '../zone/gestures';
@@ -53,6 +54,8 @@ const STOPPED_REDRAW_MS = 500;
 // a recording loop's wash
 const LOOP_REC = '#e5484d';
 const PEDAL_PAD = 4; // room under the notes for the pedal's bar
+const KIT_NAMES_W = 46; // a drums zone's lane: the sounds' names on its left
+const KIT_LIT_MS = 160; // how long a name stays lit after its sound is hit
 const CHORD_PAD = 12; // room under the notes of a chords zone for the chord names
 
 let getZones: () => Zone[] = () => [];
@@ -206,13 +209,18 @@ function loop(now: number): void {
   frame = 0;
   const tracks = isActive();
   if (!tracks && !cardsActive()) return;
-  if (timeline.running || timeline.countIn !== null || dirty || now - lastDraw > STOPPED_REDRAW_MS) {
+  if (timeline.running || timeline.countIn !== null || dirty || now - lastDraw > STOPPED_REDRAW_MS || kitLit(now)) {
     updateLoopChips();
     if (tracks) draw();
     else drawCards();
     lastDraw = now;
   }
   frame = requestAnimationFrame(loop);
+}
+
+/** A drums zone's sound names are lit (a test hit while stopped): draw every frame until they fade */
+function kitLit(now: number): boolean {
+  return getZones().some((z) => z.chords?.part === 'drums' && z.drumLights.some((l) => now - l.at < KIT_LIT_MS));
 }
 
 /** The Loop chips: "Loop 4", "Rec 2" (recording), "Dub 4" (overdubbing), blinking while they wait */
@@ -594,6 +602,7 @@ function prepare(canvas: HTMLCanvasElement | null): [CanvasRenderingContext2D, n
 
 function laneHeight(zone: Zone): number {
   const seq = zone.sequence;
+  if (zone.chords?.part === 'drums') return SOUNDS.length * 10 + 2 * LANE_PAD;
   if (seq.active && seq.isDrumSequence) return Math.max(56, seq.drumLanes * 10 + 2 * LANE_PAD);
   if (seq.active || zone.loop) return 80;
   return 56;
@@ -913,8 +922,10 @@ function drawLane(
   }
   const silent = el.classList.contains('disabled') || el.classList.contains('soloed-out');
   const seq = zone.sequence;
+  // a drums zone: a row per sound (its history is by sound, Zone.playDrum()), named on the left
+  const kit = zone.chords?.part === 'drums';
   // a mini lane also shows a sequence that's off (dashed: it won't sound)
-  const seqShown = seq.active || (!!mini && seqHasNotes(seq));
+  const seqShown = !kit && (seq.active || (!!mini && seqHasNotes(seq)));
   const drums = seqShown && seq.isDrumSequence;
   // chord hints: the steps don't sound (dashed), their chords are named along the bottom
   const hints = seqShown && !drums && seq.chordHints;
@@ -975,7 +986,10 @@ function drawLane(
   // pitch rows: drum lanes, or the span of everything the lane can show
   let rowOf: (pitch: number) => number;
   let rows: number;
-  if (drums) {
+  if (kit) {
+    rows = SOUNDS.length;
+    rowOf = (sound) => (sound >= 0 && sound < rows ? rows - 1 - sound : -1);
+  } else if (drums) {
     rows = seq.drumLanes;
     const laneNotes = seq.drum_lanes.slice(0, rows).map((l) => l?.note);
     rowOf = (pitch) => laneNotes.indexOf(pitch);
@@ -1013,9 +1027,9 @@ function drawLane(
   // room at the bottom for the pedal's bar, so notes don't cover it
   const songGest = zone.loop?.g?.[SUSTAIN] ? PEDAL_PAD : 0;
   const takeGest = takeLane && latest?.g?.[SUSTAIN] ? PEDAL_PAD : 0;
-  const chordPad = zone.chords || hints ? CHORD_PAD : 0;
+  const chordPad = (zone.chords && !kit) || hints ? CHORD_PAD : 0;
   const rowH = (h - 2 * LANE_PAD - songGest - chordPad) / rows;
-  const noteH = Math.max(3, Math.min(drums ? 8 : 6, rowH - (drums ? 2 : 0)));
+  const noteH = Math.max(3, Math.min(drums || kit ? 8 : 6, rowH - (drums || kit ? 2 : 0)));
   const rowY = (row: number): number => songY + LANE_PAD + row * rowH + (rowH - noteH) / 2;
   // the take lane's rows: the same pitches, pressed into it
   const takeRowH = (TAKE_LANE_H - 2 * TAKE_PAD - takeGest) / rows;
@@ -1522,6 +1536,7 @@ function drawLane(
       g.restore();
     });
   }
+  if (kit) drawKitNames(g, zone, rowY, noteH, fullH, colour);
   for (const [at, tags] of marks) {
     const lx = Math.round(x(at));
     const tag = tags.join(' · ');
@@ -1559,6 +1574,38 @@ function drawLane(
     const hintEl = el.querySelector('.track-hint')!;
     if (hintEl.textContent !== hint) hintEl.textContent = hint;
   }
+}
+
+/** A drums zone's lane: the sounds' names down its left, each lit a moment by its sound's hit */
+function drawKitNames(
+  g: CanvasRenderingContext2D,
+  zone: Zone,
+  rowY: (row: number) => number,
+  noteH: number,
+  h: number,
+  colour: string
+): void {
+  const now = performance.now();
+  g.globalAlpha = 1;
+  g.fillStyle = '#15171a';
+  g.fillRect(0, 0, KIT_NAMES_W, h);
+  g.globalAlpha = 1;
+  g.fillStyle = '#ffffff1c';
+  g.fillRect(KIT_NAMES_W, 0, 1, h);
+  g.font = '500 9px "Barlow Semi Condensed", sans-serif';
+  g.textBaseline = 'middle';
+  SOUNDS.forEach((name, sound) => {
+    const hit = zone.drumLights[sound];
+    const lit = Math.max(0, 1 - (now - hit.at) / KIT_LIT_MS) * (0.4 + (0.6 * hit.v) / 127);
+    const y = rowY(SOUNDS.length - 1 - sound) + noteH / 2;
+    g.fillStyle = lit > 0 ? colour : '#ffffff1a';
+    g.globalAlpha = lit > 0 ? 0.35 + 0.65 * lit : 1;
+    g.fillRect(5, Math.round(y - 2.5), 5, 5);
+    g.globalAlpha = 1;
+    g.fillStyle = lit > 0 ? '#e7eaee' : DIM_TEXT;
+    g.fillText(name === 'Side stick' ? 'Stick' : name === 'Closed hat' ? 'Hat' : name === 'Open hat' ? 'Open' : name, 14, y + 0.5);
+  });
+  g.textBaseline = 'alphabetic';
 }
 
 /** Where a take's or loop's pedal is down: a bar along the lane's bottom (its wheels show in the Notes editor) */
