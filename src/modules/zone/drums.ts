@@ -83,6 +83,10 @@ interface Cand {
   r: number;
   back?: boolean;
   fill?: boolean;
+  /** a kick of the syncopated figure: it stays when a bass plays (the drums keep their figure) */
+  own?: boolean;
+  /** an anticipated backbeat: the snare it takes the place of (ticks into the bar) */
+  push?: number;
 }
 
 interface Plan {
@@ -139,12 +143,14 @@ function beatCands(beat: number, p: Plan, bar: number, o: DrumOptions): Cand[] {
   const snares = (s: number, v: number) => back.forEach((at) => c.push({ s, at, v, r: 0, back: true }));
   switch (beat) {
     case STRAIGHT:
-      c.push({ s: KICK, at: 0, v: 100, r: 0 });
-      if (mid > 0) c.push({ s: KICK, at: mid, v: 96, r: 0 }, { s: KICK, at: mid + 12, v: 84, r: 0.45 });
-      c.push({ s: KICK, at: 12, v: 76, r: 0.75 });
-      snares(SNARE, 100);
-      c.push(...hats(p, HAT, 68, 62, 0));
-      c.push({ s: OPEN_HAT, at: len - 12, v: 72, r: 0.85 });
+      // driving: even 8ths on the hats, no ghosts, the kick pumping 8ths as it gets busier
+      c.push({ s: KICK, at: 0, v: 104, r: 0 });
+      if (mid > 0) c.push({ s: KICK, at: mid, v: 100, r: 0 }, { s: KICK, at: mid + 12, v: 90, r: 0.2 });
+      if (len > 24) c.push({ s: KICK, at: 12, v: 86, r: 0.4 });
+      for (const at of eighths(p)) if (at !== 0 && at !== 12 && at !== mid && at !== mid + 12) c.push({ s: KICK, at, v: isStart(p, at) ? 88 : 80, r: isStart(p, at) ? 0.55 : 0.8 });
+      snares(SNARE, 104);
+      c.push(...hats(p, HAT, 74, 72, 0));
+      c.push({ s: OPEN_HAT, at: len - 12, v: 78, r: 0.7 });
       break;
     case HALFTIME: {
       const sn = mid > 0 ? mid : back.length ? back[back.length - 1] : -1;
@@ -198,18 +204,69 @@ function beatCands(beat: number, p: Plan, bar: number, o: DrumOptions): Cand[] {
       for (const at of sixteenths(p)) c.push({ s: HAT, at, v: 38, r: 0.75 });
       break;
     default:
-      // Backbeat
+      // Backbeat: sparse = kick, backbeat and quarter hats; busy = 16th hats, ghosts, more kicks, an open hat
       c.push({ s: KICK, at: 0, v: 100, r: 0 });
       if (mid > 0) c.push({ s: KICK, at: mid, v: 92, r: 0.15 }, { s: KICK, at: mid - 12, v: 80, r: 0.6 });
+      c.push({ s: KICK, at: len - 6, v: 72, r: 0.92 });
       snares(SNARE, 98);
-      c.push(...hats(p, HAT, 70, 56, 0.05, 0.75));
-      for (const at of back) c.push({ s: SNARE, at: at - 6, v: 34, r: 0.82 });
-      c.push({ s: OPEN_HAT, at: len - 12, v: 72, r: 0.9 });
+      c.push(...hats(p, HAT, 70, 56, 0.3, 0.7));
+      for (const at of back) c.push({ s: SNARE, at: at - 6, v: 34, r: 0.75 }, { s: SNARE, at: at + 18, v: 30, r: 0.88 });
+      c.push({ s: OPEN_HAT, at: len - 12, v: 72, r: 0.82 });
   }
   return c.filter((x) => x.at >= 0 && x.at < len);
 }
 
 const BASE_DENSITY: Record<number, number> = { [SPARSE_BEAT]: 0.3, [BALLAD]: 0.4 };
+
+/** Kick figures off the beat, per beat group: '' none, 'a' the 16th before the next beat, '&' the 8th after this one, 'e&' both */
+const SYNC_SLOTS = [-6, 12, 18];
+
+/** Syncopated: a kick figure off the beat (a 2-bar figure from the seed, the same each round), the
+ *  backbeat anticipated a 16th now and then, an open hat on an off-beat */
+function syncCands(p: Plan, bar: number, o: DrumOptions): Cand[] {
+  const out: Cand[] = [];
+  const fig = (k: number, i: number) => hashRoll(o.seed + 6007, bar % 2, k, i);
+  const keep = 0.9 - o.sync;
+  p.groups.forEach((g, i) => {
+    if (fig(1, i) > 0.25 + 0.6 * o.sync) return;
+    const slot = SYNC_SLOTS[Math.floor(fig(2, i) * SYNC_SLOTS.length)];
+    const at = slot < 0 ? (i + 1 < p.groups.length ? p.groups[i + 1].at : p.len) + slot : g.at + slot;
+    if (at <= 0 || at >= p.len || p.back.includes(at) || (slot >= 0 && slot >= g.len)) return;
+    out.push({ s: KICK, at, v: 84, r: Math.max(0.01, keep), own: true });
+  });
+  // the backbeat a 16th early on the second bar of the figure (a push)
+  if (o.sync > 0.5 && bar % 2 === 1 && p.back.length) {
+    const b = p.back[p.back.length - 1];
+    out.push({ s: SNARE, at: b - 6, v: 86, r: Math.max(0.01, 1.4 - o.sync), back: true, push: b });
+  }
+  // an open hat on an off-beat 8th
+  const offs = eighths(p).filter((at) => !isStart(p, at));
+  if (offs.length) out.push({ s: OPEN_HAT, at: offs[Math.floor(fig(3, 0) * offs.length)], v: 76, r: Math.max(0.01, 1.2 - 0.8 * o.sync) });
+  return out;
+}
+
+/** Soft ↔ Punchy as a drummer plays it: soft = side stick on the backbeat, no open hats, kicks only
+ *  where they hold the bar; punchy = open hats on the accents, kicks on every strong beat, the kick
+ *  doubling the backbeat now and then */
+function feelCands(cands: Cand[], beat: number, p: Plan, bar: number, o: DrumOptions): Cand[] {
+  if (o.punch < 0.3) {
+    const soft = (0.3 - o.punch) / 0.3; // 0 … 1
+    cands = cands
+      .filter((c) => !(c.s === OPEN_HAT && beat !== FOUR) && !(c.s === KICK && c.r > 0 && !c.own && c.r > 0.9 - 0.6 * soft))
+      .map((c) => (c.back && c.s === SNARE && c.v > 60 && beat !== FOUR && o.punch < 0.2 ? { ...c, s: STICK, v: c.v - 10 } : c));
+  } else if (o.punch > 0.6) {
+    const hard = (o.punch - 0.6) / 0.4; // 0 … 1
+    cands = cands.map((c) => (c.s === OPEN_HAT && c.r > 0 ? { ...c, r: Math.max(0.01, c.r - 0.6 * hard) } : c));
+    if (beat !== SPARSE_BEAT && beat !== BOSSA) {
+      for (const g of p.groups) if (g.at > 0 && !p.back.includes(g.at)) cands.push({ s: KICK, at: g.at, v: 90, r: Math.max(0.01, 1 - hard) });
+      // the & before the last backbeat opens
+      const b = p.back[p.back.length - 1];
+      if (b !== undefined && b >= 12) cands.push({ s: OPEN_HAT, at: b - 12, v: 82, r: Math.max(0.01, 1.1 - hard) });
+      if (b !== undefined && hashRoll(o.seed + 6011, bar, 1, 0) < 0.5 * hard) cands.push({ s: KICK, at: b, v: 96, r: 0 });
+    }
+  }
+  return cands;
+}
 
 /** Whether bar `bar` closes a phrase with a fill (the last of 4 now and then, of 8 more often) */
 export function fillBar(bar: number, o: DrumOptions): boolean {
@@ -299,18 +356,42 @@ function barHits(bar: number, p: Plan, o: DrumOptions, ctx: DrumCtx, from: numbe
   const beat = o.beat >= 0 && o.beat < BEATS.length ? o.beat : BACKBEAT;
   let cands = beatCands(beat, p, bar, o);
 
-  // syncopated: hits off the beat come in sooner, and pushes into the middle and the next 1
+  // syncopated: hits off the beat come in sooner, a kick figure of its own off the beat (a 2-bar
+  // figure, the same each round), the backbeat anticipated now and then, open hats off the beat
   if (o.sync > 0) {
-    cands = cands.map((c) => (c.r > 0 && !isStart(p, c.at) ? { ...c, r: Math.max(0.01, c.r - 0.3 * o.sync) } : c));
-    if (beat !== SPARSE_BEAT && beat !== BALLAD) {
-      cands.push({ s: KICK, at: p.len - 6, v: 78, r: 1 - 0.6 * o.sync });
-      if (p.mid > 0) cands.push({ s: KICK, at: p.mid - 6, v: 74, r: 1 - 0.55 * o.sync });
-    }
+    // (kicks and snares: more hats are Busy's)
+    cands = cands.map((c) => (c.r > 0 && !isStart(p, c.at) && !isHat(c.s) ? { ...c, r: Math.max(0.01, c.r - 0.4 * o.sync) } : c));
+    if (beat !== SPARSE_BEAT && beat !== BALLAD) cands.push(...syncCands(p, bar, o));
   }
 
-  // busy: how far down the ranks it plays
-  const density = (BASE_DENSITY[beat] ?? 0.5) + (o.busy - 0.5) * 1.2 - 0.6 * quiet;
-  cands = cands.filter((c) => c.r === 0 || c.r <= density + (roll(1, keyOf(c)) - 0.5) * 0.3 * o.loose);
+  // soft ↔ punchy changes what plays, not only how loud (many drum machines ignore velocity)
+  cands = feelCands(cands, beat, p, bar, o);
+
+  // loose: ghost snares come and go on the 16ths
+  if (o.loose > 0.3 && beat !== SPARSE_BEAT && beat !== FOUR)
+    for (const at of sixteenths(p)) if (!p.back.some((b) => Math.abs(b - at) <= 6)) cands.push({ s: SNARE, at, v: 28, r: 1.15 - 0.55 * o.loose });
+
+  // busy: how far down the ranks it plays; loose lets the ornaments wander from bar to bar
+  const density = (BASE_DENSITY[beat] ?? 0.5) + (o.busy - 0.5) * 1.6 - 0.6 * quiet;
+  cands = cands.filter((c) => c.r === 0 || c.r <= density + (roll(1, keyOf(c)) - 0.5) * 0.8 * o.loose);
+  // an anticipated backbeat takes the snare's place; kicks a 16th apart keep the stronger (no rolls of kicks)
+  const pushed = cands.filter((c) => c.push !== undefined).map((c) => c.push!);
+  if (pushed.length) cands = cands.filter((c) => !(c.s === SNARE && c.push === undefined && pushed.includes(c.at)));
+  const kicks = cands.filter((c) => c.s === KICK).sort((a, b) => a.at - b.at);
+  const strength = (c: Cand) => (c.r === 0 ? 2 : c.own ? 1 : 0) - c.r;
+  const dropped = new Set<Cand>();
+  let kept: Cand | undefined;
+  for (const k of kicks) {
+    if (kept && k.at - kept.at <= 6) {
+      if (strength(kept) >= strength(k)) {
+        dropped.add(k);
+        continue;
+      }
+      dropped.add(kept);
+    }
+    kept = k;
+  }
+  if (dropped.size) cands = cands.filter((c) => !dropped.has(c));
 
   // a fill over the bar's end; the bar after one lands with an open hat
   const forced = ctx.ending === 'fill';
@@ -362,7 +443,7 @@ function barHits(bar: number, p: Plan, o: DrumOptions, ctx: DrumCtx, from: numbe
   // notes become kicks as far as Busy and Syncopated go (never two within an 8th)
   if (ctx.bass && !ctx.ending) {
     const ons = onsetsOf(ctx.bass.filter((n) => n.t >= Math.max(from, start) - 0.5 && n.t < Math.min(to, start + p.len)));
-    hits = hits.filter((h) => h.c.s !== KICK || h.c.r === 0 || h.c.fill || ons.some((b) => Math.abs(b.t - h.t) <= 3));
+    hits = hits.filter((h) => h.c.s !== KICK || h.c.r === 0 || h.c.fill || h.c.own || ons.some((b) => Math.abs(b.t - h.t) <= 3));
     const reach = 0.25 + 0.5 * o.sync + 0.3 * o.busy - 0.4 * quiet;
     for (const b of ons) {
       const kicks = hits.filter((h) => h.c.s === KICK);
@@ -381,7 +462,7 @@ function barHits(bar: number, p: Plan, o: DrumOptions, ctx: DrumCtx, from: numbe
     const i = keyOf(c);
     let v = h.v;
     if (isHat(c.s)) v += (isStart(p, c.at) ? -1 : 1) * o.accents * 10;
-    v = 64 + (v - 64) * (0.7 + 0.6 * o.punch);
+    v = 64 + (v - 64) * (0.5 + 1.0 * o.punch);
     if (c.back) v += 10 * o.punch;
     // waiting: hats and ghosts thin out, everything softer; the 1's kick and the backbeat stay
     if (quiet > 0) {
@@ -390,8 +471,9 @@ function barHits(bar: number, p: Plan, o: DrumOptions, ctx: DrumCtx, from: numbe
       v *= 1 - 0.3 * quiet;
     }
     v += (roll(5, i) - 0.5) * 24 * o.loose;
-    const late = roll(6, i) * 1.5 * o.loose;
-    const t = isStart(p, c.at) ? h.t + late : h.t + (roll(7, i) - 0.5) * 3 * o.loose;
+    // loose: the backbeat laid back, the beats a little late, the rest around the grid
+    const late = roll(6, i) * 1.5 * o.loose + (c.back ? 1.5 * o.loose : 0);
+    const t = isStart(p, c.at) || c.back ? h.t + late : h.t + (roll(7, i) - 0.5) * 4 * o.loose;
     out.push({ t, d: SOUND_TICKS[c.s], s: c.s, v: clampV(v) });
   });
   out.sort((a, b) => a.t - b.t);

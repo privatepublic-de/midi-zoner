@@ -90,9 +90,10 @@ for (const meter of METERS) {
     if (quiet.length > all * 0.85 && all > BARS * 3) fail(`${tag}: waiting keeps ${quiet.length} of ${all}`);
     for (let b = 0; b < BARS; b++) if (beat !== 6 && !quiet.some((h) => h.s === K.KICK && Math.abs(h.t - b * bar) < 0.01)) fail(`${tag}: waiting lost bar ${b + 1}'s kick`);
     // the kick follows the bass: a bass on every 8th, kicks off the beat only where it plays
+    // (straight; syncopated, the drums keep their own figure: checked below)
     const bass = [];
     for (let t = 0; t < span.end; t += 12) if ((t / 12) % 3 !== 2) bass.push({ t, d: 10, n: 40, v: 90 });
-    const locked = D.drumsOf(span, base(beat, { busy: 0.7, sync: 0.5 }), { meter, bass });
+    const locked = D.drumsOf(span, base(beat, { busy: 0.7, sync: 0 }), { meter, bass });
     const offKicks = locked.filter((h) => h.s === K.KICK && !beatOffsets(meter).some((g) => Math.abs(((h.t % bar) + bar) % bar - g) < 0.01));
     const stray = offKicks.filter((h) => !bass.some((b) => Math.abs(b.t - h.t) <= 3));
     if (stray.length) fail(`${tag}: ${stray.length} kicks off the beat where the bass doesn't play`);
@@ -142,6 +143,35 @@ for (const meter of METERS) {
   if ([...open.values()].some((c) => c > 0)) fail(`LiveChords: sounds left on after Stop (${[...open].filter(([, c]) => c > 0).map(([n]) => K.SOUNDS[n]).join(', ')})`);
   if (sent.some((e) => e.n < 0 || e.n > 5)) fail('LiveChords: a drums note that is not a sound 0–5');
   console.log(`LiveChords: ${ons.length} drum hits over 12 bars with chord changes mid-bar`);
+}
+
+// the pads change what plays, not only how loud (drum machines that ignore velocity hear them too)
+{
+  const meter = { n: 4, d: 4 };
+  const span = { t: 0, end: BARS * barTicks(meter) };
+  const bass = [];
+  for (let t = 0; t < span.end; t += 24) bass.push({ t, d: 20, n: 40, v: 90 });
+  const notes = (x, ctx = {}) => D.drumsOf(span, base(0, x), { meter, ...ctx }).map((h) => `${h.s}@${Math.round(h.t)}`);
+  const count = (x, s, ctx) => D.drumsOf(span, base(0, x), { meter, ...ctx }).filter((h) => h.s === s).length;
+  const offBeatKicks = (x, ctx) => D.drumsOf(span, base(0, x), { meter, ...ctx }).filter((h) => h.s === K.KICK && Math.round(h.t) % 24 !== 0).length;
+  const differ = (a, b) => { const A = new Set(a), B = new Set(b); return [...A].filter((k) => !B.has(k)).length + [...B].filter((k) => !A.has(k)).length; };
+  if (count({ busy: 1 }, K.HAT) < 2 * count({ busy: 0 }, K.HAT)) fail('Busy: the hats do not double from Sparse to Busy');
+  if (offBeatKicks({ sync: 1 }) < BARS * 2) fail(`Syncopated: only ${offBeatKicks({ sync: 1 })} kicks off the beat in ${BARS} bars`);
+  if (offBeatKicks({ sync: 1 }, { bass }) < BARS * 2) fail('Syncopated with a bass on the beats: its own kick figure is gone');
+  if (count({ punch: 0 }, K.STICK) < BARS * 2 || count({ punch: 0 }, K.OPEN_HAT) > 0) fail('Soft: no side stick on the backbeat, or open hats');
+  if (count({ punch: 1 }, K.OPEN_HAT) < BARS || count({ punch: 1 }, K.KICK) <= count({}, K.KICK)) fail('Punchy: no more open hats and kicks');
+  const looseBars = new Set();
+  const hits = D.drumsOf(span, base(0, { loose: 1 }), { meter });
+  for (let b = 0; b < BARS; b++) looseBars.add(hits.filter((h) => h.t >= b * 96 - 3 && h.t < (b + 1) * 96 - 3).map((h) => `${h.s}@${Math.round(h.t - b * 96)}`).join());
+  if (looseBars.size < BARS / 2) fail(`Loose: only ${looseBars.size} different bars in ${BARS}`);
+  if (differ(notes({ beat: 1 }).map((k) => k), D.drumsOf(span, base(1), { meter }).map((h) => `${h.s}@${Math.round(h.t)}`)) !== 0) fail('not the same twice');
+  const straight = D.drumsOf(span, base(1), { meter }).map((h) => `${h.s}@${Math.round(h.t)}`);
+  if (differ(straight, notes({})) < BARS * 2) fail('Straight 8ths sounds like Backbeat');
+  // a bar has no kicks a 16th apart (a push into the next 1 is fine)
+  for (const x of [{ busy: 1, sync: 1 }, { busy: 1, sync: 1, punch: 1 }]) {
+    const k = D.drumsOf(span, base(0, x), { meter }).filter((h) => h.s === K.KICK).map((h) => h.t);
+    for (let i = 1; i < k.length; i++) if (k[i] - k[i - 1] < 6.5 && Math.floor(k[i] / 96) === Math.floor(k[i - 1] / 96)) { fail(`kicks a 16th apart at ${k[i - 1].toFixed(1)}`); break; }
+  }
 }
 
 // sounds switched off are left out (nothing else changes), and the time moves to the other cymbal

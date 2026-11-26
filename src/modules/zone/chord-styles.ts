@@ -5,7 +5,7 @@
  * the bass has it (Pushes, Eighths, Dotted; else Line, `rhythmFor()`). A drums zone gets the style's drums (Beat, Busy,
  * Fills, feel) and the chords' When you rest. Settings not named are the defaults, so a style always sets all.
  */
-import { ChordPart, ChordSettings, DEFAULT_CHORD_SETTINGS, rhythmFor } from './chord-settings';
+import { ChordPart, ChordSettings, DEFAULT_CHORD_SETTINGS, DRUMS_FEEL, rhythmFor } from './chord-settings';
 
 export interface ChordStyle {
   id: string;
@@ -197,7 +197,7 @@ export function styleOrNone(id: string): ChordStyle {
 export function styleSettings(style: ChordStyle, part: ChordPart): ChordSettings {
   const chords = { ...DEFAULT_CHORD_SETTINGS, ...style.chords, seed: 0, style: style.id };
   if (part === 'chords') return chords;
-  if (part === 'drums') return { ...DEFAULT_CHORD_SETTINGS, wait: chords.wait, ...style.drums, seed: 0, style: style.id };
+  if (part === 'drums') return { ...DEFAULT_CHORD_SETTINGS, bark: DRUMS_FEEL, wait: chords.wait, ...style.drums, seed: 0, style: style.id };
   return {
     ...DEFAULT_CHORD_SETTINGS,
     harmony: chords.harmony,

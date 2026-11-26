@@ -51,6 +51,9 @@ export interface ChordSettings {
   style: string;
 }
 
+/** A drums zone's Soft ↔ Punchy to begin with: the middle (the chords' default, 0, is Soft for drums) */
+export const DRUMS_FEEL = 0.5;
+
 export const DEFAULT_CHORD_SETTINGS: ChordSettings = {
   harmony: 0.3,
   colour: 0.4,

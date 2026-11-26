@@ -24,7 +24,7 @@ import { SUSTAIN } from '../zone/gestures';
 import { drumOptions, beatTimeOn } from '../zone/drums';
 import { BEATS, BEAT_ORDER, SOUNDS } from '../zone/drum-kit';
 import { kitHTML, syncKit, lightKit, kitFieldChanged, kitClick, kitSelectChanged, kitSaveKey, learnDrumNote, CommitZone } from './drum-kit-view';
-import { PART_NAME, ChordPart, ChordPlan, ChordSettings, DEFAULT_CHORD_SETTINGS, harmonyOptions, loopSig, BASS_RHYTHM_ORDER, rhythmFor, rhythmName } from '../zone/chord-settings';
+import { PART_NAME, ChordPart, ChordPlan, ChordSettings, DEFAULT_CHORD_SETTINGS, DRUMS_FEEL, harmonyOptions, loopSig, BASS_RHYTHM_ORDER, rhythmFor, rhythmName } from '../zone/chord-settings';
 import MIDI from '../midi';
 import { STYLE_GROUPS, stylesIn, styleById, styleOrNone, styleSettings, differsFromStyle } from '../zone/chord-styles';
 import { initSheetHeader, setSheetZone } from './editor-sheet';
@@ -566,7 +566,16 @@ export function alignToLine(zone: Zone): void {
 
 /** ⋯ menu: Play chords / Play bass (inside the action's undo step) */
 export function playChords(zone: Zone, part: ChordPart): void {
+  const was = zone.chords?.part;
   zone.setChordRole({ part, follows: zone.chords?.follows || defaultLine(zone) });
+  // drums start in the middle of Soft ↔ Punchy (at Soft they play the side stick and no open hats)
+  if (part === 'drums' && was !== 'drums') {
+    if (zone.chordSet.bark === 0) zone.chordSet.bark = DRUMS_FEEL;
+    zone.arrangements.forEach((a, i) => {
+      const set = (a.chord_set ?? {}) as { bark?: number };
+      if (i !== zone.currentArrangementIndex && !set.bark) a.chord_set = { ...set, bark: DRUMS_FEEL };
+    });
+  }
   zone.chordsOn = true;
   zone.chordSet.rhythm = rhythmFor(part, zone.chordSet.rhythm);
   // a loop it had (not made of chords) is kept, switched off: the zone follows live
