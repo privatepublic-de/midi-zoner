@@ -1,3 +1,4 @@
+import { PART_NAME } from '../zone/chord-settings';
 import { chordMarks, chordsTakeAlongChanged, endingMarks } from './chords';
 import { chordOfNotes, hintName } from '../zone/harmonize';
 import { Zone } from '../zone/zone-class';
@@ -385,7 +386,7 @@ function startPlays(zone: Zone): { items: string[]; note: string } {
     else items.push(`${name} along`);
   }
   if (zone.chords) {
-    if (zone.chordsOn && !loopPlays) items.push(zone.chords.part === 'bass' ? 'Bass, live' : 'Chords, live');
+    if (zone.chordsOn && !loopPlays) items.push(`${PART_NAME[zone.chords.part]}, live`);
   } else if (zone.sequence.active && seqHasNotes(zone.sequence)) {
     items.push('Seq');
   }
@@ -547,7 +548,7 @@ function updateDock(zones: Zone[]): void {
     empty = 'The arpeggiator of this zone is off.';
     turnOn = 'Turn on';
   } else if (tab === 'chords' && !zone.chordsOn) {
-    empty = `The ${zone.chords?.part === 'bass' ? 'bass' : 'chords'} of this zone are off.`;
+    empty = `The ${zone.chords?.part ?? 'chords'} of this zone ${zone.chords?.part === 'bass' ? 'is' : 'are'} off.`;
     turnOn = 'Turn on';
   } else if (tab === 'notes' && !editedTake()) {
     empty = !zone.hasRecorded

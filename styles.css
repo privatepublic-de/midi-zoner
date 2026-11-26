@@ -7599,6 +7599,8 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
 }
 .chords-block select.cb-style,
 .chords-block select.cb-rhythm-sel,
+.chords-block select.cb-beat-sel,
+.chords-block select.cb-kit-sel,
 .chords-block select.cb-follows {
   height: auto;
   line-height: 1.25;
@@ -7865,6 +7867,48 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
 }
 .chords-block .cb-sl:is(:hover, :has(input:active)) small {
   opacity: 1;
+}
+.chords-block .cb-sl .cb-note {
+  grid-column: 2 / -1;
+  color: var(--slate-dim);
+}
+/* a drums zone's kit (drum-kit-view.ts): the Kit dropdown in its heading, a row per sound */
+.chords-block .cb-kit-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.chords-block .cb-kit-head .cb-kit-save {
+  width: 170px;
+}
+.chords-block .cb-kit {
+  display: contents;
+}
+.chords-block .cb-kit-ctl {
+  grid-column: 2 / -1;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  input {
+    width: 46px;
+    height: 20px;
+    padding: 0 4px;
+    background: var(--slate-raise);
+    color: var(--text-base-color);
+    border: 1px solid var(--slate-line);
+    border-radius: var(--radius);
+    font: inherit;
+  }
+  input.cb-kit-ch {
+    width: 40px;
+  }
+  .cb-kit-name {
+    width: 32px;
+    color: var(--slate-dim);
+  }
+  .cb-kit-learn.on {
+    color: var(--danger);
+  }
 }
 .chords-block .cb-sl .cb-segs {
   grid-column: 2 / -1;

@@ -1,0 +1,25 @@
+{
+  "format": "midi-zoner-drum-map",
+  "version": 1,
+  "name": "General MIDI",
+  "sounds": [
+    {
+      "note": 36
+    },
+    {
+      "note": 38
+    },
+    {
+      "note": 37
+    },
+    {
+      "note": 42
+    },
+    {
+      "note": 46
+    },
+    {
+      "note": 51
+    }
+  ]
+}

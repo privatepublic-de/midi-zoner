@@ -23,7 +23,7 @@ import {
 } from './actions';
 import { closeCCEditor, initCCEditor, isCCEditorOpen, refreshCCEditor } from './cc-editor';
 import { initPianoRoll } from './piano-roll';
-import { followersOf, initChords, chordsTick, chordsTransport, chordsPause, chordsPanic, chordsLineLoopChanged, chordsMenu, renderChordBlock, keepChords, alignToLine, updateChordChips, updateFollowRows, playChords, refreshChordsSheet } from './chords';
+import { drumNoteLearned, followersOf, initChords, chordsTick, chordsTransport, chordsPause, chordsPanic, chordsLineLoopChanged, chordsMenu, renderChordBlock, keepChords, alignToLine, updateChordChips, updateFollowRows, playChords, refreshChordsSheet } from './chords';
 import { initTrackView, isTrackView, setTrackView, followTrack, updateLoopChips, invalidateTrackView, beginTakeLoops } from './track-view';
 import { takeStore } from '../take-store';
 import { initMidiImport } from './midi-import';
@@ -837,13 +837,15 @@ function contextHandler(ev: MouseEvent): void {
     if (parts[1] === 'zone_chords_play') {
       return parts[2] === 'bass'
         ? '<i class="material-icons">graphic_eq</i> Play bass'
-        : '<i class="material-icons">piano</i> Play chords';
+        : parts[2] === 'drums'
+          ? '<i class="material-icons">album</i> Play drums'
+          : '<i class="material-icons">piano</i> Play chords';
     }
     if (parts[1] === 'zone_chords_clear') {
       return '<i class="material-icons">delete_sweep</i> Clear chord loop';
     }
     if (parts[1] === 'zone_chords_stop') {
-      return `<i class="material-icons">piano_off</i> Stop playing ${zone?.chords?.part === 'bass' ? 'bass' : 'chords'}`;
+      return `<i class="material-icons">piano_off</i> Stop playing ${zone?.chords?.part ?? 'chords'}`;
     }
     if (parts[1] === 'seq_transpose') {
       const n = parseInt(parts[2]);
@@ -1046,12 +1048,13 @@ function addPlaceholder(): void {
     'beforeend',
     '<div class="zone addnewzone">' +
       (zones.list.length
-        ? // one segmented control; chords and bass once there is a zone to follow
+        ? // one segmented control; chords, bass and drums once there is a zone to follow
           '<div class="addzone"><span class="addzone-lbl">+ Add</span><div class="addzone-seg">' +
           '<a class="action" title="Add a zone">Zone</a>' +
           (zones.list.some((z) => !z.chords)
             ? '<a class="action" data-part="chords" title="Add a zone that plays chords to what another zone plays">Chords zone</a>' +
-              '<a class="action" data-part="bass" title="Add a zone that plays a bass line to what another zone plays">Bass zone</a>'
+              '<a class="action" data-part="bass" title="Add a zone that plays a bass line to what another zone plays">Bass zone</a>' +
+              '<a class="action" data-part="drums" title="Add a zone that plays drums on a drum machine to what another zone plays">Drums zone</a>'
             : '') +
           '</div></div>'
         : // an empty scene: the one thing to do, with a line on what a zone is
@@ -1794,6 +1797,7 @@ function updateValuesForZone(index: number): void {
     DOM.switchClass(zoneElement, !!zone.chords, 'chords-zone');
     DOM.switchClass(zoneElement, !!zone.chords && zone.chordsOn, 'chords-on');
     DOM.switchClass(zoneElement, zone.chords?.part === 'bass', 'chords-bass');
+    DOM.switchClass(zoneElement, zone.chords?.part === 'drums', 'chords-drums');
     if (zone.chords) {
       renderChordBlock(zone);
       updateChordChips();
@@ -2148,6 +2152,7 @@ export {
   chordsPause,
   chordsPanic,
   playChords,
+  drumNoteLearned,
   setToggleBoundary,
   selectArrangement,
   switchZonesToArrangement,

@@ -21,7 +21,10 @@ import { toast } from './toast';
 import { harmonize, progress, segmentsOf, chordName, keyName, RHYTHMS, RHYTHM_ORDER, DOTTED, SPARSE, BASS_OFFBEATS, BASS_COMPING, BASS_SPARSE, POWER_BELOW, FREE_FROM, LineNote, Chord, Key, HarmonyOptions, SegmentHint, HintSpan, chordOfNotes, hintsPerSegment, SUSTAINS } from '../zone/harmonize';
 import { LiveChords, HeardNote, Follower, Send, heardChords, HEARD_BARS, PEDAL } from '../zone/live-chords';
 import { SUSTAIN } from '../zone/gestures';
-import { ChordPart, ChordPlan, ChordSettings, DEFAULT_CHORD_SETTINGS, harmonyOptions, loopSig, BASS_RHYTHM_ORDER, rhythmFor, rhythmName } from '../zone/chord-settings';
+import { drumOptions } from '../zone/drums';
+import { BEATS, BEAT_ORDER } from '../zone/drum-kit';
+import { kitHTML, syncKit, kitFieldChanged, kitClick, kitSelectChanged, kitSaveKey, learnDrumNote, CommitZone } from './drum-kit-view';
+import { PART_NAME, ChordPart, ChordPlan, ChordSettings, DEFAULT_CHORD_SETTINGS, harmonyOptions, loopSig, BASS_RHYTHM_ORDER, rhythmFor, rhythmName } from '../zone/chord-settings';
 import MIDI from '../midi';
 import { STYLE_GROUPS, stylesIn, styleById, styleOrNone, styleSettings, differsFromStyle } from '../zone/chord-styles';
 import { initSheetHeader, setSheetZone } from './editor-sheet';
@@ -43,13 +46,29 @@ export function lineZoneOf(zone: Zone): Zone | null {
   return hooks.zones().find((z) => z.id === zone.chords!.follows && z !== zone && !z.chords) ?? null;
 }
 
-/** The chords and bass zones following `line`: chords first (their settings choose the chords) */
+const PART_ORDER: Record<ChordPart, number> = { chords: 0, bass: 1, drums: 2 };
+
+/**
+ * The chords, bass and drums zones following `line`: chords first (their settings choose the chords),
+ * the drums last (the engine renders them after the bass, whose notes their kick follows)
+ */
 export function followersOf(line: Zone): Zone[] {
   const zs = hooks.zones();
   return zs
     .filter((z) => z.chords && z.chords.follows === line.id && z !== line)
-    .sort((a, b) => Number(a.chords!.part === 'bass') - Number(b.chords!.part === 'bass') || zs.indexOf(a) - zs.indexOf(b));
+    .sort((a, b) => PART_ORDER[a.chords!.part] - PART_ORDER[b.chords!.part] || zs.indexOf(a) - zs.indexOf(b));
 }
+
+/** The chords and bass zones of a list (drums zones make no chord loops) */
+function pitched(zs: Zone[]): Zone[] {
+  return zs.filter((z) => z.chords!.part !== 'drums');
+}
+
+/** The zone choosing the chords of a line: its first chords (else bass) zone; drums never do */
+function deciderOf(line: Zone): Zone | null {
+  return pitched(followersOf(line))[0] ?? null;
+}
+
 
 /** The zone a chords zone follows, by name: "1 Lead", "Zone 3" */
 export function lineLabel(z: Zone): string {
@@ -181,9 +200,15 @@ function bassUnder(z: Zone, fs = fellowsOf(z)): Zone | null {
 function optionsOf(z: Zone, fs = fellowsOf(z)): HarmonyOptions {
   const o = harmonyOptions(z.chordSet);
   // a second chords zone on the line keeps clear of the first (it doesn't double its notes)
-  const lead = fs[0];
+  const lead = pitched(fs)[0];
   const above = z.chords?.part === 'chords' && lead && lead !== z && lead.chords?.part === 'chords' ? SECOND_CHORDS_ABOVE : 0;
+  if (z.chords?.part === 'drums') return { ...o, swing: swingOf(z, fs), shell: false, licks: 0 };
   return { ...o, register: (o.register ?? 0) + above, swing: z.swingAmount, shell: !!bassUnder(z, fs) };
+}
+
+/** A drums zone swings as the line's chords zone does (they can't drift apart); alone, its own Swing */
+function swingOf(z: Zone, fs = fellowsOf(z)): number {
+  return (fs.find((f) => f.chords!.part === 'chords') ?? z).swingAmount;
 }
 
 /** How far a second chords zone on the same line sits above the first (semitones) */
@@ -206,6 +231,8 @@ const pedalWaiting = new Map<Zone, Set<ReturnType<typeof setTimeout>>>();
 
 const send: Send = (out, on, n, v, delay = 0) => {
   const zone = out as Zone;
+  // a drums zone's notes are its sounds: the kit decides the note and channel
+  const drums = zone.chords?.part === 'drums';
   if (n === PEDAL) {
     // the sustain pedal: through the zone's mix (your pedal, its loop's and the Pedal button hold it too).
     // A change sent now (a release at Stop, chords off, undo) cancels the zone's changes still
@@ -228,6 +255,7 @@ const send: Send = (out, on, n, v, delay = 0) => {
   }
   const key = `${zone.id}:${n}`;
   const now = () => {
+    if (drums) return zone.playDrum(n, on, v);
     const status = on ? MIDI.MESSAGE.NOTE_ON : MIDI.MESSAGE.NOTE_OFF;
     zone.handleMidi(status, Uint8Array.from([status, n, on ? v : 0]), true);
   };
@@ -327,7 +355,10 @@ export function chordsTick(pos: number, tickIntervalMs = 0): void {
       continue;
     }
     if (!d) deciders.set(line.id, (d = new LiveChords()));
-    const followers: Follower[] = fs.map((z) => ({ id: z.id, part: z.chords!.part, o: optionsOf(z, all), out: z }));
+    const followers: Follower[] = fs.map((z) => {
+      const o = optionsOf(z, all);
+      return { id: z.id, part: z.chords!.part, o, out: z, ...(z.chords!.part === 'drums' ? { drums: drumOptions(z.chordSet, o.swing ?? 0) } : {}) };
+    });
     let notes: HeardNote[] | null = null;
     d.tick(songPos, () => (notes ??= heard(line, songPos, meter)), followers, meter, send, () => ahead(line, pos, meter), () => liveHints(line, pos, meter));
   }
@@ -423,7 +454,7 @@ function shownPlanOf(zone: Zone): ChordPlan | null {
 
 /** The decision settings: the lead zone's (the first chords zone on the line) */
 function leadOf(line: Zone): ChordSettings {
-  return followersOf(line)[0]?.chordSet ?? DEFAULT_CHORD_SETTINGS;
+  return deciderOf(line)?.chordSet ?? DEFAULT_CHORD_SETTINGS;
 }
 
 /** Writes a follower's loop from a plan (inside a commit) */
@@ -499,15 +530,19 @@ export function keepChords(zone: Zone): void {
     toast(`${escapeHTML(zoneName(zone))}: pick the zone it follows first`);
     return;
   }
+  if (zone.chords?.part === 'drums') {
+    toast(`${escapeHTML(zoneName(zone))}: drums play live for now, they don’t keep a loop yet`);
+    return;
+  }
   // the line's other followers get theirs too, so chords and bass stay together
-  makeLoops(line, followersOf(line).filter((z) => z === zone || (z.chordsOn && !planOf(z))), 'Keep Chords', true);
+  makeLoops(line, pitched(followersOf(line)).filter((z) => z === zone || (z.chordsOn && !planOf(z))), 'Keep Chords', true);
 }
 
 /** The line zone recorded or overdubbed its loop (an undo step already): its followers' chords become loops */
 export function chordsLineLoopChanged(line: Zone): void {
   if (!hooks || line.chords) return;
   // followers set to follow live (their loop off) or with a loop edited by hand keep theirs
-  const fs = followersOf(line).filter((z) => z.chordsOn && (!z.loop || (z.loopOn && planOf(z))));
+  const fs = pitched(followersOf(line)).filter((z) => z.chordsOn && (!z.loop || (z.loopOn && planOf(z))));
   if (fs.length) makeLoops(line, fs, 'Chords', true);
 }
 
@@ -539,7 +574,7 @@ export function playChords(zone: Zone, part: ChordPart): void {
   const line = lineZoneOf(zone);
   if (line) freshStart(line);
   // which line it took (chosen for you): said once, changed in its settings
-  const what = part === 'bass' ? 'a bass line' : 'chords';
+  const what = part === 'bass' ? 'a bass line' : part;
   toast(
     line
       ? `${escapeHTML(zoneNumberName(zone))} plays ${what} to ${escapeHTML(lineLabel(line))}`
@@ -568,7 +603,7 @@ export function chordsMenu(index: number): string[] {
   if (zone.chords) return [...(zone.loop ? [`${index}:zone_chords_clear`] : []), `${index}:zone_chords_stop`];
   // a zone others follow can't follow itself
   if (hooks.zones().some((z) => z.chords?.follows === zone.id)) return [];
-  return [`${index}:zone_chords_play:chords`, `${index}:zone_chords_play:bass`];
+  return [`${index}:zone_chords_play:chords`, `${index}:zone_chords_play:bass`, `${index}:zone_chords_play:drums`];
 }
 
 // ------------------------------------------------------------------------------ chip and lanes
@@ -576,6 +611,8 @@ export function chordsMenu(index: number): string[] {
 /** The chord sounding (or, stopped, the loop's first one) */
 /** The chord sounding now (stopped: the loop's first), '' when none */
 function chordNow(zone: Zone): string {
+  // the drums play no chord
+  if (zone.chords?.part === 'drums') return '';
   const line = lineZoneOf(zone);
   const plan = shownPlanOf(zone);
   if (zone.loop && zone.loopOn && plan) {
@@ -597,20 +634,20 @@ function chordNow(zone: Zone): string {
   return '';
 }
 
-/** Whether a zone chooses the chords of its line (the first chords zone on it), else who does */
+/** Whether a zone chooses the chords of its line (the first chords zone on it), else who does (drums never do) */
 function leaderOf(zone: Zone): Zone | null {
   const line = lineZoneOf(zone);
-  return line ? followersOf(line)[0] ?? null : null;
+  return line ? deciderOf(line) : null;
 }
 
 /**
  * Finish, Open end and Play on, for the block's actions (all, hidden: `showEnds()` shows them) and a
  * followed zone's mini lane (only those `shown`); `cls`: their look, `who`: the zones they end
  */
-function endsHtml(cls: string, shown?: 'finish' | 'playon', who = 'every chords and bass zone following the same zone'): string {
+function endsHtml(cls: string, shown?: 'finish' | 'playon', who = 'every chords, bass and drums zone following the same zone'): string {
   const all = [
-    { end: 'closed', label: 'Finish', title: `End with a cadence from the next bar line (IV, V7) and the key’s chord held out, then stay silent while the clock runs on: ${who}` },
-    { end: 'open', label: 'Open end', title: `End open from the next bar line: a bar of IV, then the V held out, unresolved; then stay silent while the clock runs on: ${who}` },
+    { end: 'closed', label: 'Finish', title: `End with a cadence from the next bar line (IV, V7; the drums a fill) and the key’s chord held out, then stay silent while the clock runs on: ${who}` },
+    { end: 'open', label: 'Open end', title: `End open from the next bar line: a bar of IV (the drums a fill), then the V held out, unresolved; then stay silent while the clock runs on: ${who}` },
     { end: 'on', label: 'Play on', title: `Play on: ${who} follow live again from the next beat` }
   ];
   return all
@@ -637,7 +674,7 @@ function showEnds(root: ParentNode, line: Zone | null): void {
 
 /**
  * Finish (`open`: ending on the V) or, while an ending is under way or done, Play on: for all
- * chords and bass zones following the line, live (a chord loop playing goes on)
+ * chords, bass and drums zones following the line, live (a chord loop playing goes on)
  */
 function finishLine(line: Zone, end: 'closed' | 'open' | 'on'): void {
   const d = deciders.get(line.id);
@@ -681,7 +718,8 @@ function tagOf(zone: Zone, dot: 'live' | 'loop' | 'wait'): string {
   const d = deciders.get(line.id);
   if (d?.finished) return 'finished';
   if (d?.finishing) return d.finishing === 'open' ? 'ending open' : 'finishing';
-  if (!key) return 'listening…';
+  // the drums play with the line before a key is found
+  if (!key) return zone.chords?.part === 'drums' && d ? 'live' : 'listening…';
   // the line rests: the combo plays on, looser, waiting for it
   if (d?.waiting) return `waits for you · ${keyLabel(key)}`;
   return `live · ${keyLabel(key)}`;
@@ -713,13 +751,14 @@ function statusSentence(zone: Zone): { dot: 'live' | 'loop' | 'wait'; main: stri
   if (d?.finishing) {
     return { dot: 'live', main: d.finishing === 'open' ? 'Ending open: IV, then the V held out' : 'Finishing: a cadence, then the key’s chord held out', more: ['Play on cancels'] };
   }
-  if (!d?.key) return { dot: 'live', main: `Listening to ${label}`, more: ['chords come in once it has heard a few notes'] };
+  const drums = zone.chords?.part === 'drums';
+  if (!d?.key) return drums ? { dot: 'live', main: `Playing to ${label} live`, more: ['the kick follows the bass zone on the same line'] } : { dot: 'live', main: `Listening to ${label}`, more: ['chords come in once it has heard a few notes'] };
   const under = bassUnder(zone);
   const shells = under ? [`rootless over ${zoneNumberName(under)}`] : [];
   const take = takeAhead(line, nowTick());
   const reads = take ? [`reads its Take ${takeStore.of(line.id).indexOf(take) + 1} a bar ahead`] : [];
   const rests = d.waiting > 0 ? [`plays on, looser, while ${label} rests`] : [];
-  return { dot: 'live', main: `Following ${label} live`, more: [...rests, ...from, ...reads, ...shells, ...(zone.loop ? [] : ['Loop keeps these chords']), ...keyText] };
+  return { dot: 'live', main: `Following ${label} live`, more: [...rests, ...from, ...reads, ...shells, ...(zone.loop || drums ? [] : ['Loop keeps these chords']), ...keyText] };
 }
 
 /** A key as shown: "A major", "E minor", "D Dorian" (the engine's names say Ionian and Aeolian) */
@@ -757,7 +796,7 @@ function showStatus(zone: Zone): void {
 }
 
 /**
- * Clear: the line's chords and bass zones forget what they heard (key, chords, notes so far)
+ * Clear: the line's chords, bass and drums zones forget what they heard (key, chords, notes so far)
  * and listen anew from now; chord loops playing on the line are switched off, kept (one undo step)
  */
 function startOver(zone: Zone): void {
@@ -800,7 +839,7 @@ function followerNames(fs: Zone[]): string {
   return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0] ?? '';
 }
 
-// why a followed zone's chords and bass listen anew, until they've heard a key again (zone id → words)
+// why a followed zone's chords, bass and drums listen anew, until they've heard a key again (zone id → words)
 const anew = new Map<string, string>();
 
 /**
@@ -907,7 +946,7 @@ export function updateChordChips(): void {
     if (!chip) return;
     // cards: the chip is the switch ("Chords" / "Bass") and the chord is read out beside it;
     // the Tracks header and the mini view have room for one chip, which shows the chord
-    const what = z.chords.part === 'bass' ? 'Bass' : 'Chords';
+    const what = PART_NAME[z.chords.part];
     const chord = chordNow(z);
     const text = chord || what;
     const part = chip.querySelector<HTMLElement>('.chc-part');
@@ -938,7 +977,7 @@ export function updateChordChips(): void {
 
 /** Chord names for a zone's lane between song positions: its loop's chords, or the ones played live */
 export function chordMarks(zone: Zone, from: number, to: number): { s: number; name: string }[] {
-  if (!hooks || !zone.chords) return [];
+  if (!hooks || !zone.chords || zone.chords.part === 'drums') return [];
   const out: { s: number; name: string }[] = [];
   const plan = shownPlanOf(zone);
   if (zone.loop && zone.loopOn && plan) {
@@ -1002,6 +1041,10 @@ const PADS: Record<ChordPart, PadSpec[]> = {
   bass: [
     { name: 'Line', x: 'bass', y: 'sync', left: 'Roots', right: 'Walking', bottom: 'Straight', top: 'Syncopated', title: 'Which notes and when: the roots held to walking with approach notes and skips; straight to syncopated, with anticipations, off-beats and pickups (double-click: middle, straight)' },
     { name: 'Feel', x: 'length', y: 'vary', left: 'Short', right: 'Long', bottom: 'Tight', top: 'Loose', title: 'How it is played: short to long and held; tight and even to loose, as a player would (double-click: middle)' }
+  ],
+  drums: [
+    { name: 'Groove', x: 'busy', y: 'sync', left: 'Sparse', right: 'Busy', bottom: 'Straight', top: 'Syncopated', title: 'How much it plays: the beat alone to busy, with 16ths and ghost notes; straight to syncopated, hits off the beat and pushes into the next 1. The kick follows the bass zone on the same line (double-click: middle, straight)' },
+    { name: 'Feel', x: 'bark', y: 'vary', left: 'Soft', right: 'Punchy', bottom: 'Tight', top: 'Loose', title: 'How it is played: soft and even to punchy, loud backbeats over soft ghosts; tight to loose, timing and touch as a drummer’s (double-click: middle)' }
   ]
 };
 
@@ -1029,6 +1072,10 @@ const MORE: Record<ChordPart, SliderSpec[]> = {
     { k: 'accents', label: 'Accents', left: 'On-beat', right: 'Off-beat', title: 'Louder on the beat or off it' },
     { k: 'harmony', label: 'Harmony', left: 'Classic', right: 'Modal', title: 'Only when no chords zone follows the same line (that one chooses the chords)' },
     { k: 'changes', label: 'Chord changes', left: 'Slow', right: 'Fast', title: 'How often the chord changes (when no chords zone follows the same line)' }
+  ],
+  drums: [
+    { k: 'accents', label: 'Accents', left: 'On-beat', right: 'Off-beat', title: 'The hats louder on the beat or off it' },
+    { k: 'fills', label: 'Fills', left: 'Never', right: 'Often', title: 'A fill on the snare closing every 4 or 8 bars, the next bar coming in with an open hat (double-click: never)' }
   ]
 };
 
@@ -1041,7 +1088,7 @@ const LICKS_SLIDER: SliderSpec = {
   title: 'Answers the zone it follows: a phrase you end with a rest is answered in the rest, the same place in the bar a bar later (it stops when you play again). A bass takes a few of its notes, moved with the chords, into the gaps of its own line, and from about a third up doubles a riff you play again; chords answer with the phrase’s rhythm as chord hits, with a little triplet feel, and from about a third up strike along with a rhythm you play again. Live only: a chord loop kept with Rec has chords only (double-click: never)'
 };
 
-const MIDDLE: Partial<Record<keyof ChordSettings, number>> = { licks: 0, length: 0.5, accents: 0.5, tensions: 0.5, register: 0, harmony: 0.3, colour: 0.4, bass: 0.5, vary: 0, changes: 0.5, unfold: 0, sync: 0, bark: 0 };
+const MIDDLE: Partial<Record<keyof ChordSettings, number>> = { busy: 0.5, fills: 0, licks: 0, length: 0.5, accents: 0.5, tensions: 0.5, register: 0, harmony: 0.3, colour: 0.4, bass: 0.5, vary: 0, changes: 0.5, unfold: 0, sync: 0, bark: 0 };
 
 /** The zone's block and, while the Chords sheet shows the zone, the sheet's */
 function blocksOf(zone: Zone): HTMLElement[] {
@@ -1090,6 +1137,9 @@ function drawBlock(zone: Zone, el: HTMLElement): void {
   });
   const rs = el.querySelector<HTMLSelectElement>('.cb-rhythm-sel');
   if (rs && document.activeElement !== rs) rs.value = String(s.rhythm);
+  const bs = el.querySelector<HTMLSelectElement>('.cb-beat-sel');
+  if (bs && document.activeElement !== bs) bs.value = String(s.beat);
+  if (part === 'drums') syncKit(el, zone);
   el.querySelectorAll<HTMLElement>('.cb-strum a').forEach((a) => a.classList.toggle('on', Number(a.dataset.strum) === s.strum));
   el.querySelectorAll<HTMLElement>('.cb-sustain a').forEach((a) => a.classList.toggle('on', Number(a.dataset.sustain) === s.sustain));
   el.querySelectorAll<HTMLElement>('.cb-flags a').forEach((a) => a.classList.toggle('on', s[a.dataset.flag as 'blues' | 'subs'] === 1));
@@ -1133,7 +1183,8 @@ const WORDS: Partial<Record<keyof ChordSettings, (v: number) => string>> = {
   bark: (v) => (v < 0.05 ? 'even' : v < 0.5 ? 'some barks' : 'barking'),
   bass: (v) => (v < 0.2 ? 'roots' : v < 0.45 ? 'root & fifth' : v < 0.7 ? 'approach notes' : v < 0.85 ? 'walking' : 'walking with skips'),
   sync: (v) => (v < 0.05 ? 'straight' : v < 0.35 ? 'a little syncopated' : v < 0.65 ? 'syncopated' : 'wild'),
-  vary: (v) => (v < 0.05 ? 'exact' : v < 0.5 ? 'a little loose' : 'loose')
+  vary: (v) => (v < 0.05 ? 'exact' : v < 0.5 ? 'a little loose' : 'loose'),
+  busy: (v) => (v < 0.2 ? 'the beat' : v < 0.45 ? 'sparse' : v < 0.7 ? 'groove' : v < 0.85 ? 'busy' : '16ths & ghosts')
 };
 
 function showReadout(pad: HTMLElement, spec: PadSpec, x: number, y: number): void {
@@ -1169,9 +1220,12 @@ function blockHTML(zone: Zone): string {
   const options =
     (line ? '' : `<option value="" selected>${zone.chords!.follows ? '⚠ missing' : 'choose a zone'}</option>`) +
     cands.map((z) => `<option value="${escapeHTML(z.id)}"${z === line ? ' selected' : ''}>${escapeHTML(lineLabel(z))}</option>`).join('');
-  const what = part === 'bass' ? 'Bass' : 'Chords';
-  // a bass zone on a line a chords zone follows: the chords zone chooses the chords
-  const leads = leaderOf(zone) === zone || !line;
+  const what = PART_NAME[part];
+  const drums = part === 'drums';
+  // a bass zone on a line a chords zone follows: the chords zone chooses the chords (drums never do)
+  const leads = !drums && (leaderOf(zone) === zone || !line);
+  // When you rest is the line's: decided by the zone choosing the chords, or by the drums alone on it
+  const decidesWait = leads || (drums && !!line && !leaderOf(zone));
   const sliders = MORE[part].filter((m) => leads || (m.k !== 'harmony' && m.k !== 'changes'));
   // a chords zone following another one's choice: Classic ↔ Modal is that zone's
   const leader = leaderOf(zone);
@@ -1190,7 +1244,11 @@ function blockHTML(zone: Zone): string {
     </div>`;
     })
     .join('');
-  const swingRow = `<label class="cb-sl" title="The zone's Swing (the same as in its settings): each beat's second half later; about 67 % is a triplet swing"><span class="label">Swing</span><small>Straight</small>
+  // the drums swing with the line's chords zone (they can't drift apart)
+  const swingFrom = drums && line ? followersOf(line).find((f) => f.chords!.part === 'chords') : undefined;
+  const swingRow = swingFrom
+    ? `<div class="cb-sl" title="The drums swing as ${escapeHTML(zoneNumberName(swingFrom))} does: set its Swing there"><span class="label">Swing</span><span class="cb-note">as ${escapeHTML(zoneNumberName(swingFrom))}</span></div>`
+    : `<label class="cb-sl" title="The zone's Swing (the same as in its settings): each beat's second half later; about 67 % is a triplet swing"><span class="label">Swing</span><small>Straight</small>
       <input type="range" data-swing min="0" max="1" step="0.01" tabindex="-1"><small>Swung</small></label>`;
   // Blues 7ths and Jazz subs: two switches in one row (both on: a jazz blues)
   const bluesRow = `<div class="cb-sl" title="Blues 7ths: the key's I, IV and V are dominant seventh chords. Jazz subs: a dominant's tritone substitute (D♭7 for G7), a ii before its V, dominants leading into each other, towards Classic. Each on/off"><span class="label">Blues &amp; jazz</span>
@@ -1203,8 +1261,8 @@ function blockHTML(zone: Zone): string {
       <div class="cb-segs cb-sustain">${SUSTAINS.map((name, i) => `<a data-sustain="${i}">${escapeHTML(name)}</a>`).join('')}</div></div>`;
   // When you rest: the zone choosing the chords decides for the whole line (LiveChords waits once per line),
   // so it sits with the line's actions (Clear, Finish), not among the zone's own settings
-  const waitRow = leads
-    ? `<div class="cb-wait-row" title="When the zone you play rests for two bars or plays one note over and over: Wait = the chords and bass go on with their last chords, looser and thinner, until you play again; Play on = they keep playing as before. For every chords and bass zone following the same zone"><span class="label">When you rest</span>
+  const waitRow = decidesWait
+    ? `<div class="cb-wait-row" title="When the zone you play rests for two bars or plays one note over and over: Wait = the chords, bass and drums go on with their last chords, looser and thinner, until you play again; Play on = they keep playing as before. For every chords, bass and drums zone following the same zone"><span class="label">When you rest</span>
       <div class="cb-segs cb-wait"><a data-wait="1">Wait</a><a data-wait="0">Play on</a></div></div>`
     : '';
   // More in two groups (Nov 23, the user's pick from mocks): how it plays (how a chord is struck, the
@@ -1218,14 +1276,19 @@ function blockHTML(zone: Zone): string {
   const feel =
     part === 'chords'
       ? strumRow + slider(row('unfold')) + sustainRow + swingRow + slider(row('accents')) + slider(row('vary'))
-      : swingRow + slider(row('accents')) + pedalRow;
+      : drums
+        ? swingRow + slider(row('accents')) + slider(row('fills'))
+        : swingRow + slider(row('accents')) + pedalRow;
   const chordsGroup =
     part === 'chords'
       ? slider(row('changes')) + bluesRow + slider(row('register')) + slider(row('tensions'))
-      : slider(row('harmony')) + slider(row('changes'));
-  const licksGroup = `<div class="cb-head">Licks</div>${slider(LICKS_SLIDER)}`;
+      : drums
+        ? ''
+        : slider(row('harmony')) + slider(row('changes'));
+  // the drums have their kit where the others have licks
+  const licksGroup = drums ? kitHTML() : `<div class="cb-head">Licks</div>${slider(LICKS_SLIDER)}`;
   const actions = `<span class="cb-actions">
-        ${line ? '<a class="cb-text cb-startover" title="Clear the key and chords heard and listen anew, for every chords and bass zone following the same zone; chord loops playing there are switched off (kept)">Clear</a>' : ''}
+        ${line ? '<a class="cb-text cb-startover" title="Clear the key and chords heard and listen anew, for every chords, bass and drums zone following the same zone; chord loops playing there are switched off (kept)">Clear</a>' : ''}
         ${waitRow}
         ${line ? `<span class="cb-ends">${endsHtml('lightButton')}</span>` : ''}
         ${leads ? '<a class="cb-text cb-best" title="Back to the chords that fit best" hidden>Back to best</a><a class="lightButton cb-another" title="Other chords that also fit">Other chords</a>' : ''}
@@ -1237,11 +1300,16 @@ function blockHTML(zone: Zone): string {
       <span class="cb-what">${what}</span><span class="label">from</span>
       <select class="cb-follows" tabindex="-1" title="The zone whose line it plays to">${options}</select>
       <span class="label cb-gap">Style</span>
-      <select class="cb-style" tabindex="-1" title="Sets this zone and the other chords and bass zones on the same line together (• : changed since)">
+      <select class="cb-style" tabindex="-1" title="Sets this zone and the other chords, bass and drums zones on the same line together (• : changed since)">
         <option value="">No style</option>${STYLE_GROUPS.map((g) => `<optgroup label="${escapeHTML(g)}">${stylesIn(g).map((st) => `<option value="${st.id}">${escapeHTML(st.name)}</option>`).join('')}</optgroup>`).join('')}
       </select><a class="cb-text cb-reset" hidden>Reset</a>
-      <span class="label cb-gap">Rhythm</span>
-      <select class="cb-rhythm-sel" tabindex="-1" title="${part === 'bass' ? 'How the bass plays its line' : 'How the chords hit'}">${rhythmOptions(part)}</select>
+      ${
+        drums
+          ? `<span class="label cb-gap">Beat</span>
+      <select class="cb-beat-sel" tabindex="-1" title="The drums' beat, laid on the meter's beats">${BEAT_ORDER.map((i) => `<option value="${i}">${escapeHTML(BEATS[i])}</option>`).join('')}</select>`
+          : `<span class="label cb-gap">Rhythm</span>
+      <select class="cb-rhythm-sel" tabindex="-1" title="${part === 'bass' ? 'How the bass plays its line' : 'How the chords hit'}">${rhythmOptions(part)}</select>`
+      }
       ${actions}
       <span class="cb-status"></span>
     </div>
@@ -1264,8 +1332,8 @@ function setSettings(zone: Zone, change: Partial<ChordSettings>, label = 'Chords
   const decides = (['harmony', 'changes', 'seed', 'blues', 'subs'] as const).some((k) => k in change && change[k] !== zone.chordSet[k]);
   const plan = planOf(zone);
   // a change of the chords themselves goes to every follower with a loop made of chords
-  if (line && decides && plan && followersOf(line)[0] === zone) {
-    makeLoopsWith(line, followersOf(line).filter((z) => planOf(z)), label, () => {
+  if (line && decides && plan && deciderOf(line) === zone) {
+    makeLoopsWith(line, pitched(followersOf(line)).filter((z) => planOf(z)), label, () => {
       Object.assign(zone.chordSet, change);
       also?.();
     });
@@ -1298,7 +1366,7 @@ function resetToStyle(zone: Zone): void {
 }
 
 /**
- * A style for the zone and the other chords and bass zones on its line (one undo step): their
+ * A style for the zone and the other chords, bass and drums zones on its line (one undo step): their
  * settings set, loops made of chords redone with new chords
  */
 function applyStyle(zone: Zone, id: string): void {
@@ -1308,10 +1376,10 @@ function applyStyle(zone: Zone, id: string): void {
   // the chords change only when the zone choosing them gets the style: then every follower with a
   // loop made of chords gets the new ones, so they keep agreeing
   const decides = !!line && leaderOf(zone) === zone;
-  // its zone, and from the zone choosing the chords the bass on the line too; another chords zone
+  // its zone, and from the zone choosing the chords the bass and drums on the line too; another chords zone
   // keeps its own style, and a second chords zone's style is its own only
   const targets = line
-    ? [zone, ...(decides && zone.chords!.part === 'chords' ? followersOf(line).filter((z) => z !== zone && z.chords!.part === 'bass') : [])]
+    ? [zone, ...(decides && zone.chords!.part === 'chords' ? followersOf(line).filter((z) => z !== zone && z.chords!.part !== 'chords') : [])]
     : [zone];
   const zs = hooks.zones();
   const redo = line ? (decides ? followersOf(line) : targets).filter((z) => planOf(z)) : [];
@@ -1374,6 +1442,7 @@ const RHYTHM_TITLES: Record<ChordPart, Partial<Record<number, string>>> = {
     [DOTTED]: 'Hits on dotted quarters, the bar closed by a shorter group: 3+3+2 8ths in 4/4, 3+3 in 3/4, 3+2+2 in 7/8',
     [SPARSE]: 'A hit or two a bar, sometimes none, on the beat, off it or a 16th early; a new chord is always struck'
   },
+  drums: {},
   bass: {
     0: 'The Line pad decides: roots held, root and fifth, approach notes or walking',
     5: 'Each note of the line repeated as 8ths, driving',
@@ -1404,7 +1473,7 @@ function renderSummary(zone: Zone): void {
   const s = zone.chordSet;
   const st = styleById(s.style);
   const style = st ? `${st.name}${differsFromStyle(s, part) ? ' •' : ''}` : '';
-  const rhythm = part === 'chords' ? RHYTHMS[s.rhythm] : '';
+  const rhythm = part === 'chords' ? RHYTHMS[s.rhythm] : part === 'drums' ? BEATS[s.beat] : '';
   const key = [part, line ? lineLabel(line) : zone.chords.follows ? '!' : '', style, rhythm].join('|');
   if (el.dataset.key !== key) {
     el.dataset.key = key;
@@ -1418,9 +1487,9 @@ function renderSummary(zone: Zone): void {
       // no "Chords" / "Bass" first: the switch above names it (Nov 21, the user's pick from mocks);
       // Edit right after the words, so the card's corner stays the zone number's (Nov 25, ditto)
       [...words, from].join('<span class="cs-sep">·</span>') +
-      `<a class="lightButton cs-edit" title="Set up the ${part === 'bass' ? 'bass' : 'chords'}: who it follows, style, rhythm, pads and more (double-click the row)"><i class="material-icons">edit</i>Edit</a>`;
+      `<a class="lightButton cs-edit" title="Set up the ${part}: who it follows, style, ${part === 'drums' ? 'beat, pads and kit' : 'rhythm, pads and more'} (double-click the row)"><i class="material-icons">edit</i>Edit</a>`;
   }
-  el.title = `${part === 'bass' ? 'Bass' : 'Chords'} of this zone (double-click: edit)`;
+  el.title = `${PART_NAME[part]} of this zone (double-click: edit)`;
 }
 
 let sheet: HTMLElement | null = null;
@@ -1451,6 +1520,8 @@ export function closeChordsSheet(): void {
   sheet.classList.remove('open');
   sheetZoneId = '';
   window.dispatchEvent(new CustomEvent('closeContextMenu'));
+  // a kit's Learn ends with the sheet
+  for (const z of hooks.zones()) z.midiLearnDrumSound = null;
 }
 
 /** After zones were re-rendered or changed: redraws the sheet, or closes it when its zone is gone */
@@ -1464,7 +1535,7 @@ export function refreshChordsSheet(): void {
   renderChordBlock(zone);
 }
 
-/** The sheet's header: the line's chords and bass zones as chips, the shown one picked; zone colour, undo names */
+/** The sheet's header: the line's chords, bass and drums zones as chips, the shown one picked; zone colour, undo names */
 function renderSheetBar(): void {
   const zone = sheetZone();
   if (!sheet || !zone) return;
@@ -1483,10 +1554,10 @@ function renderSheetBar(): void {
     .map((z) => {
       const name = z.label ? `${zs.indexOf(z) + 1} ${z.label}` : `Zone ${zs.indexOf(z) + 1}`;
       const part = z.chords!.part;
-      const title = z === zone ? `${name}: shown` : `Show ${name}'s ${part === 'bass' ? 'bass' : 'chords'}`;
+      const title = z === zone ? `${name}: shown` : `Show ${name}'s ${part}`;
       // the part only when the name doesn't say it ("3 Chords", not "3 Chords chords")
       const tag = z.label.toLowerCase().includes(part) ? '' : `<small>${part}</small>`;
-      return `<button class="chs-zchip${z === zone ? ' sel' : ''}" data-zone-id="${escapeHTML(z.id)}" data-colorindex="${escapeHTML(colour(z))}" title="${escapeHTML(title)}">${escapeHTML(name)}${tag}<span class="chs-now none">–</span></button>`;
+      return `<button class="chs-zchip${z === zone ? ' sel' : ''}" data-zone-id="${escapeHTML(z.id)}" data-colorindex="${escapeHTML(colour(z))}" title="${escapeHTML(title)}">${escapeHTML(name)}${tag}${z.chords?.part === 'drums' ? '' : '<span class="chs-now none">–</span>'}</button>`;
     })
     .join('');
   showSheetChords();
@@ -1622,7 +1693,7 @@ function initBlockEvents(): void {
     if (t.closest('.cs-edit')) openChordsSheet(zone);
   });
   // a followed zone's card: Clear on its lane, Finish / Open end / Play on in its switch row, for
-  // all its chords and bass zones
+  // all its chords, bass and drums zones
   document.addEventListener('click', (ev) => {
     const t = ev.target as HTMLElement;
     const fin = t.closest?.<HTMLElement>('.card-ends .cb-finish');
@@ -1658,7 +1729,7 @@ function initBlockEvents(): void {
     const wt = t.closest<HTMLElement>('.cb-wait a');
     if (wt) {
       const i = Number(wt.dataset.wait);
-      if (i !== zone.chordSet.wait) setSettings(zone, { wait: i }, `${zone.chords.part === 'bass' ? 'Bass' : 'Chords'}: ${i ? 'Wait' : 'Play on'} when you rest`);
+      if (i !== zone.chordSet.wait) setSettings(zone, { wait: i }, `${PART_NAME[zone.chords.part]}: ${i ? 'Wait' : 'Play on'} when you rest`);
       return;
     }
     const su = t.closest<HTMLElement>('.cb-sustain a');
@@ -1673,6 +1744,7 @@ function initBlockEvents(): void {
       if (i !== zone.chordSet.strum) setSettings(zone, { strum: i });
       return;
     }
+    if (kitClick(zone, t, () => renderChordBlock(zone))) return;
     if (t.closest('.cb-startover')) {
       startOver(zone);
       return;
@@ -1705,6 +1777,20 @@ function initBlockEvents(): void {
       const i = Number((t as HTMLSelectElement).value);
       (t as HTMLSelectElement).blur();
       if (i !== zone.chordSet.rhythm) setSettings(zone, { rhythm: i });
+      return;
+    }
+    if (t.matches('.cb-beat-sel')) {
+      const i = Number((t as HTMLSelectElement).value);
+      (t as HTMLSelectElement).blur();
+      if (i !== zone.chordSet.beat) setSettings(zone, { beat: i }, `Drums: ${BEATS[i]}`);
+      return;
+    }
+    if (t.matches('.cb-kit input')) {
+      kitFieldChanged(zone, t as HTMLInputElement, commitZone);
+      return;
+    }
+    if (t.matches('.cb-kit-sel')) {
+      void kitSelectChanged(zone, t as HTMLSelectElement, commitZone, () => renderChordBlock(zone));
       return;
     }
     if (t.matches('.cb-style')) {
@@ -1768,6 +1854,25 @@ function initBlockEvents(): void {
     },
     true
   );
+  // the kit's Save as field: Enter saves, Esc cancels
+  document.addEventListener('keydown', (ev) => {
+    const t = ev.target as HTMLElement;
+    if (!t.matches?.('.chords-block .cb-kit-save')) return;
+    const zone = zoneOfEl(t);
+    if (zone?.chords) void kitSaveKey(zone, t as HTMLInputElement, ev, commitZone, () => renderChordBlock(zone));
+  });
+}
+
+/** One undo step changing a zone (gone meanwhile, e.g. by undo: nothing) */
+const commitZone: CommitZone = (zone, label, change) => {
+  const i = hooks.zones().indexOf(zone);
+  if (i >= 0) hooks.commit([i], label, change);
+};
+
+/** A note came in while a drums zone's kit was learning (app.ts): that sound plays it from now on */
+export function drumNoteLearned(zone: Zone, note: number): void {
+  learnDrumNote(zone, note, commitZone);
+  renderChordBlock(zone);
 }
 
 export function initChords(h: Hooks): void {

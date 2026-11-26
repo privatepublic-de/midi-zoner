@@ -34,6 +34,7 @@ import { NoteDisplay } from './note-display';
 import { NoteHistory, timeline, nowTick } from '../timeline';
 import { ChordRole, ChordSettings, ChordPlan, DEFAULT_CHORD_SETTINGS, chordSettingsFrom, rhythmFor, chordPlanFrom } from './chord-settings';
 import { DIV_TICKS, DivTick, PPQ, swingOffsetMs } from './seq-layer';
+import { DrumKit, GM_KIT, copyKit, kitJSON, kitFrom } from './drum-kit';
 import {
   ParamLocks,
   controllerAddress,
@@ -171,6 +172,13 @@ export class Zone {
   /** cards: the Thru, Velocity, Program panel is open */
   show_thru_panel = false;
   devicePreset: { id: string; name: string } | null = null;
+  /** A drums zone's kit (zone-global): the note and channel of each sound, and the kit file it came from */
+  drumKit: DrumKit = copyKit(GM_KIT);
+  drumMap: { id: string; name: string } | null = null;
+  /** Armed by a kit row's Learn: the next note played on any input sets that sound's note */
+  midiLearnDrumSound: number | null = null;
+  /** drum hits sounding: sound → the note and channel they went out on (a kit edited meanwhile hangs nothing) */
+  private drumSounding = new Map<number, { note: number; ch: number }>();
   /** The controller page shown (pages: PAGE entries in cc_controllers) */
   ccPage = 0;
   selectedCCIndex = 0;
@@ -367,6 +375,7 @@ export class Zone {
       devicePreset: this.devicePreset,
       cc_page: this.ccPage,
       ...(this.chords ? { chords: this.chords } : {}),
+      ...(this.chords?.part === 'drums' ? { drum_kit: kitJSON(this.drumKit), drum_map: this.drumMap } : {}),
       ...(this.playTake ? { play_take: this.playTake } : {}),
       arrangements: this.arrangements
     };
@@ -803,6 +812,14 @@ export class Zone {
     timestamp?: number,
     loopChannel = -1
   ): string | void {
+    // a drums zone passes keys (to find which note plays which sound) and CCs, but not bend or
+    // aftertouch: drum machines have no use for them, some map them to pitch or filter
+    if (
+      !fromSequencer &&
+      this.chords?.part === 'drums' &&
+      (message === MIDI.MESSAGE.PITCH_BEND || message === MIDI.MESSAGE.CHANNEL_PRESSURE || message === MIDI.MESSAGE.NOTE_PRESSURE)
+    )
+      return;
     // MPE: the input channel of a message from the keyboard (-1: not MPE)
     const mpeCh = this.mpe !== MpeMode.OFF && !fromSequencer ? data[0] & 0x0f : -1;
     const mpeMember = mpeCh >= 0 && mpeCh !== this.mpeMaster;
@@ -2542,7 +2559,7 @@ export class Zone {
    * device that sounds an octave off. The chords are chosen and voiced (and kept) at their pitch
    */
   get chordsShift(): number {
-    return this.chords ? this.octave * 12 : 0;
+    return this.chords && this.chords.part !== 'drums' ? this.octave * 12 : 0;
   }
 
   /** Whether what the zone plays by itself is heard: not muted, not silenced by a solo */
@@ -2721,7 +2738,41 @@ export class Zone {
     }, 0);
   }
 
+  /**
+   * A drums zone's hit (sound 0–5 of drum-kit.ts): the kit's note on its channel (the zone's unless
+   * the kit names one), straight to the output: Oct, the key range, Vel% and MPE don't apply.
+   * The note-off goes where the note-on went
+   */
+  playDrum(sound: number, on: boolean, velo: number): void {
+    const was = this.drumSounding.get(sound);
+    if (was) {
+      this.sendOut(Uint8Array.from([MIDI.MESSAGE.NOTE_OFF + was.ch, was.note, 0]), this.outputPortId);
+      this.drumSounding.delete(sound);
+    }
+    if (!on) return;
+    const s = this.drumKit.sounds[sound];
+    if (!s) return;
+    const ch = s.ch >= 0 ? s.ch : this.channel;
+    // another sound on the same note (two sounds on one pad): its note-off would cut this hit
+    for (const [other, w] of this.drumSounding) {
+      if (w.note !== s.note || w.ch !== ch) continue;
+      this.sendOut(Uint8Array.from([MIDI.MESSAGE.NOTE_OFF + ch, s.note, 0]), this.outputPortId);
+      this.drumSounding.delete(other);
+    }
+    this.sendOut(Uint8Array.from([MIDI.MESSAGE.NOTE_ON + ch, s.note, Math.max(1, Math.min(127, Math.round(velo)))]), this.outputPortId);
+    this.drumSounding.set(sound, { note: s.note, ch });
+  }
+
+  /** A kit row's test: the sound, short */
+  testDrum(sound: number): void {
+    this.playDrum(sound, true, 100);
+    setTimeout(() => {
+      if (this.drumSounding.has(sound)) this.playDrum(sound, false, 0);
+    }, 150);
+  }
+
   panic(): void {
+    this.drumSounding.clear();
     // Global all-notes-off follows; just drop pending ring-outs
     this.paramLocks.cancelPending();
     this.noteHistory.closeAll();

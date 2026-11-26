@@ -1,3 +1,4 @@
+import { ChordPart, PART_NAME } from '../zone/chord-settings';
 import { ZoneType, ZonesData } from './types';
 
 // Sorted longest-prefix-first so e.g. "zone_arp_" is tried before "zone_",
@@ -127,8 +128,8 @@ const ACTION_LABEL_OVERRIDES: Record<string, string | OverrideFn> = {
   zone_take_play: 'Play Along On/Off',
   zone_loop_mpe_clear: 'Clear Loop MPE',
   zone_chords_on: 'Chords On/Off',
-  zone_chords_play: (part: string) => (part === 'bass' ? 'Play Bass' : 'Play Chords'),
-  zone_chords_stop: 'Stop Playing Chords / Bass',
+  zone_chords_play: (part: string) => `Play ${PART_NAME[part as ChordPart] ?? 'Chords'}`,
+  zone_chords_stop: 'Stop Playing Chords / Bass / Drums',
   zone_chords_clear: 'Clear Chord Loop'
 };
 

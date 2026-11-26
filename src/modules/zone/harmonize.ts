@@ -1174,7 +1174,7 @@ function swungNote(n: LineNote, swing: number): LineNote {
 
 /** The hits of one chord span, by rhythm style */
 /** Where a bar's strong beats are (ticks into it): its 1 and its middle (1 and 3 in 4/4, 1 and 4 in 6/8 and 5/4; 3/4 and 7/8 only the 1) */
-function strongOffsets(meter: Meter): number[] {
+export function strongOffsets(meter: Meter): number[] {
   const offs = beatOffsets(meter);
   const mid = offs.length % 2 === 0 ? offs.length / 2 : offs.length >= 5 ? Math.ceil(offs.length / 2) : -1;
   return [0, ...(mid > 0 ? [offs[mid]] : [])];

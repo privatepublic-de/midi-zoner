@@ -1,4 +1,5 @@
-import { chordRoleFrom } from '../modules/zone/chord-settings';
+import { chordRoleFrom, ChordPart, PART_NAME } from '../modules/zone/chord-settings';
+import { kitFrom } from '../modules/zone/drum-kit';
 import DOM, { escapeHTML as esc } from '../modules/domutils';
 import { Zone } from '../modules/zone/zone-class';
 import { migrateSpacers } from '../modules/zone/cc-layout';
@@ -14,6 +15,7 @@ import { UndoHistory } from '../modules/undo-history';
 import { labelForZone } from '../modules/viewcontroller/action-labels';
 import { updateSheetHistory } from '../modules/viewcontroller/editor-sheet';
 import { loadDevicePresets } from '../modules/device-presets';
+import { loadDrumMaps } from '../modules/drum-maps';
 import { timeline, timelineClock, timelineTransport, timelineSection, timelineCountIn, timelineMeter } from '../modules/timeline';
 import { takeStore } from '../modules/take-store';
 import { initTakeFiles, loadSavedTakes, takesNeedSaving } from '../modules/take-files';
@@ -205,6 +207,10 @@ function createZone(midi: MIDIInstance, zoneData: any, freshId = false): Zone {
   if (zoneData.colorIndex != null) zone.colorIndex = zoneData.colorIndex;
   // before the arrangement loads: a chords zone's Seq and Arp stay off
   zone.chords = chordRoleFrom(zoneData.chords);
+  zone.drumKit = kitFrom(zoneData.drum_kit);
+  if (typeof zoneData.drum_map?.id == 'string' && typeof zoneData.drum_map?.name == 'string') {
+    zone.drumMap = { id: zoneData.drum_map.id.slice(0, 200), name: zoneData.drum_map.name.slice(0, 200) };
+  }
 
   if (Array.isArray(zoneData.arrangements) && zoneData.arrangements.length > 0) {
     zone.arrangements = [...zoneData.arrangements];
@@ -1154,6 +1160,14 @@ document.addEventListener('DOMContentLoaded', function () {
         ? (event.target as MIDIInput).id
         : MIDI.INTERNAL_PORT_ID;
       const isMackiePort = !!(midi.deviceIdMackieControl && sourcePortId === midi.deviceIdMackieControl);
+      // a drums zone's kit learning a sound's note: the next note from any input (before key switches)
+      if (!isMackiePort && msgtype === MIDI.MESSAGE.NOTE_ON && data[2] > 0) {
+        const learning = zones.list.find((z) => z.midiLearnDrumSound !== null);
+        if (learning) {
+          view.drumNoteLearned(learning, data[1]);
+          return;
+        }
+      }
       if (
         !isMackiePort &&
         zones.keySwitchEnabled &&
@@ -1497,9 +1511,9 @@ document.addEventListener('DOMContentLoaded', function () {
         undoHistory.onChange = updateUndoRedoButtons;
         updateUndoRedoButtons();
 
-        /** `part`: a chords or bass zone, following the zone with a line (named after what it plays) */
-        function createNewZone(part?: 'chords' | 'bass'): void {
-          undoHistory.push(JSON.stringify(zones), part === 'bass' ? 'Add Bass Zone' : part ? 'Add Chords Zone' : 'Add Zone');
+        /** `part`: a chords, bass or drums zone, following the zone with a line (named after what it plays) */
+        function createNewZone(part?: ChordPart): void {
+          undoHistory.push(JSON.stringify(zones), part ? `Add ${PART_NAME[part]} Zone` : 'Add Zone');
           let colorIndex = 0;
           if (zones.list.length > 0) {
             colorIndex = zones.list[zones.list.length - 1].colorIndex + 1;
@@ -1511,7 +1525,7 @@ document.addEventListener('DOMContentLoaded', function () {
           }
           zones.list.push(newZone);
           if (part) {
-            newZone.label = part === 'bass' ? 'Bass' : 'Chords';
+            newZone.label = PART_NAME[part];
             view.playChords(newZone, part);
           }
           saveZones();
@@ -1526,7 +1540,7 @@ document.addEventListener('DOMContentLoaded', function () {
         // The "+ Add zone" link is re-rendered with the zones, so listen on the list
         DOM.get('#zones')!.addEventListener('click', (ev) => {
           const link = (ev.target as HTMLElement).closest<HTMLElement>('.addnewzone a');
-          if (link) createNewZone(link.dataset.part === 'bass' ? 'bass' : link.dataset.part === 'chords' ? 'chords' : undefined);
+          if (link) createNewZone((['chords', 'bass', 'drums'] as const).find((p) => p === link.dataset.part));
         });
         DOM.get('#deleteallzones')!.addEventListener('click', async () => {
           await ipcRenderer
@@ -1933,6 +1947,12 @@ document.addEventListener('DOMContentLoaded', function () {
     // the count-in always clicks; from Start on only with Click
     metronomeTick(pos, atMs, tickIntervalMs, (p) => metronomeBeatAt(p, pos, false), (p) => p < 0 || metronomeSettings.click);
   };
+  loadDrumMaps()
+    .then((broken) => {
+      if (broken.length > 0) view.toast(`Skipped unreadable drum kits: ${broken.map(esc).join(', ')}`, { warning: true });
+      view.updateValuesForAllZones();
+    })
+    .catch((e) => console.log(e));
   loadDevicePresets()
     .then((broken) => {
       if (broken.length > 0) {

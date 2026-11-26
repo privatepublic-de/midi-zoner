@@ -5,8 +5,12 @@
  */
 import { Chord, Key, HarmonyOptions, MODES, QUALITY_INDEX, RHYTHMS, BASS_OFFBEATS, BASS_COMPING, BASS_SPARSE } from './harmonize';
 import { Take } from './take';
+import { BEATS } from './drum-kit';
 
-export type ChordPart = 'chords' | 'bass';
+export type ChordPart = 'chords' | 'bass' | 'drums';
+
+/** A part's name: "Chords", "Bass", "Drums" */
+export const PART_NAME: Record<ChordPart, string> = { chords: 'Chords', bass: 'Bass', drums: 'Drums' };
 
 export interface ChordRole {
   part: ChordPart;
@@ -35,8 +39,11 @@ export interface ChordSettings {
   blues: number; // 1: the key's I, IV and V are dominant sevenths
   subs: number; // chords, 1: jazz substitutes (tritone substitutes, related ii chords)
   pedal: number; // bass, 1: the key's tonic held under the chords (a pedal point)
-  wait: number; // 1: while the line rests the chords and bass wait for it (play on looser); 0: play on as before
+  wait: number; // 1: while the line rests the chords, bass and drums wait for it (play on looser); 0: play on as before
   licks: number; // 0 never … 1 often: licks of the line answered in its rests and riffs doubled (licks.ts), live only
+  beat: number; // drums: index in BEATS (drums.ts)
+  busy: number; // drums: 0 sparse … 1 busy
+  fills: number; // drums: 0 never … 1 often
   seed: number; // 0 = the best ("Other chords" counts up)
   /** the style it was set from (chord-styles.ts; '' none) */
   style: string;
@@ -63,6 +70,9 @@ export const DEFAULT_CHORD_SETTINGS: ChordSettings = {
   pedal: 0,
   wait: 1,
   licks: 0,
+  beat: 0,
+  busy: 0.5,
+  fills: 0.3,
   seed: 0,
   style: ''
 };
@@ -105,6 +115,9 @@ export function chordSettingsFrom(x: unknown): ChordSettings {
     pedal: o.pedal === 1 ? 1 : 0,
     wait: o.wait === 0 ? 0 : 1,
     licks: clamp01(o.licks, d.licks),
+    beat: typeof o.beat === 'number' && Number.isInteger(o.beat) && o.beat >= 0 && o.beat < BEATS.length ? o.beat : 0,
+    busy: clamp01(o.busy, d.busy),
+    fills: clamp01(o.fills, d.fills),
     seed,
     style: typeof o.style === 'string' && /^[a-z]{1,16}$/.test(o.style) ? o.style : ''
   };
@@ -139,7 +152,7 @@ export function rhythmName(part: ChordPart, rhythm: number): string {
 export function chordRoleFrom(x: unknown): ChordRole | null {
   if (!x || typeof x !== 'object') return null;
   const o = x as Record<string, unknown>;
-  if (o.part !== 'chords' && o.part !== 'bass') return null;
+  if (o.part !== 'chords' && o.part !== 'bass' && o.part !== 'drums') return null;
   const follows = typeof o.follows === 'string' && /^[a-z0-9]{0,16}$/.test(o.follows) ? o.follows : '';
   const role: ChordRole = { part: o.part, follows };
   const s = o.stash as Record<string, unknown> | undefined;

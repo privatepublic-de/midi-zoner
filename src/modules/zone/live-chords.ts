@@ -62,6 +62,7 @@ import {
   spanPedal,
   PedalChange
 } from './harmonize';
+import { DrumOptions, DrumCtx, drumsOf } from './drums';
 import { LickNote, LickMove, phraseBefore, riffOf, lickHash, lickRoll, answerChance, riffChance, oneLine, toRegister, oneVoice, answerShift, softened, lickMove, moved, fitNote, isStrong } from './licks';
 
 /** A note of the line, at song positions; `held`: still down */
@@ -73,13 +74,21 @@ export interface HeardNote {
   held: boolean;
 }
 
-/** A zone playing to the line: its id, part and settings; `out` is where its notes go (the zone object) */
+/**
+ * A zone playing to the line: its id, part and settings; `out` is where its notes go (the zone
+ * object). A drums zone also has its drum options, and its notes are sounds (drum-kit.ts, 0–5):
+ * its `send` looks them up in the zone's kit
+ */
 export interface Follower {
   id: string;
-  part: 'chords' | 'bass';
+  part: 'chords' | 'bass' | 'drums';
   o: HarmonyOptions;
   out: unknown;
+  drums?: DrumOptions;
 }
+
+/** The drums don't need a chord: a stand-in for `play()` before a key was found */
+const NO_CHORD: Chord = { root: 0, quality: 'maj', degree: 0, kind: 'dia', prior: 0 };
 
 /** `n` of a Send for the sustain pedal (`on` = down) */
 export const PEDAL = -1;
@@ -279,6 +288,8 @@ export class LiveChords {
   private answers = new Map<number, { src: Chord | null; move: LickMove | null }>();
   private answerId = 0;
   private lickSerial = 0;
+  /** the bass's and chords' notes just rendered for a span: the drums, rendered after them, follow them */
+  private rendered: { t: number; end: number; bass?: LineNote[]; chords?: LineNote[] } | null = null;
 
   /**
    * Called on every clock tick while running with the zones following the line (the first one's
@@ -294,7 +305,7 @@ export class LiveChords {
     const o = followers[0].o;
     // with pushes the chord is decided an 8th before its beat (it comes in there)
     // (and when a syncopated bass anticipates the next chord)
-    const lead = followers.some((f) => styleOf(f.o) === 2 || (f.part === 'bass' && (f.o.syncopation ?? 0) >= 0.3)) ? PPQ / 2 : 0;
+    const lead = followers.some((f) => (f.part !== 'drums' && styleOf(f.o) === 2) || (f.part === 'bass' && (f.o.syncopation ?? 0) >= 0.3)) ? PPQ / 2 : 0;
     const target = pos + lead;
     const bar = barTicks(meter);
     const segs = barSegments(Math.floor(target / bar), meter);
@@ -466,6 +477,12 @@ export class LiveChords {
     this.log.set(seg.t, chord);
     const played = heard();
     for (const f of followers) {
+      // the drums: the cadence's bar ends in a fill (rendered whole on its first beat), then one strike
+      if (f.part === 'drums') {
+        if (seg.t === e.at) this.playDrums(f, { t: e.at, end: e.at + bar }, now, meter, 'fill');
+        else if (final) this.playDrums(f, span, now, meter, e.open ? 'open' : 'final');
+        continue;
+      }
       // the final chord: one strike held out (the bass on the root), a little louder
       const fo: HarmonyOptions = final ? { ...f.o, rhythm: 0, length: 1, dynamics: 0, bassMove: 0, syncopation: 0, unfold: 0 } : f.o;
       this.play(f, chord, span, segs, now, played, meter, false, { o: fo, next, louder: final ? 10 : 0 });
@@ -780,7 +797,13 @@ export class LiveChords {
     if (!this.newKey(seg, played, o, meter) && (seg.beat === 0 || !this.key)) this.updateKey(seg, played, o, meter);
     // no key yet: the coming bar may tell it (the chords come in with the line's first bar)
     if (!this.key && coming) this.updateKey({ ...seg, t: seg.t + barTicks(meter) }, heard, o, meter);
-    if (!this.key) return false;
+    if (!this.key) {
+      // the drums don't wait for a key: they come in with the line's first notes, on a bar's 1 (or now, just switched on)
+      if (played.length)
+        for (const f of followers)
+          if (f.part === 'drums' && (seg.beat === 0 || !this.voices.has(f.id))) this.play(f, NO_CHORD, { t: seg.t, end: segs[segs.length - 1].end }, segs, now, heard, meter, false);
+      return false;
+    }
     const waited = this.waiting;
     this.waiting = this.waitOf(seg, played, coming, meter, o);
     if (this.waiting && !waited) this.waitSalt = (o.seed * 7919 + Math.round(this.lastSound ?? 0)) | 0;
@@ -880,6 +903,10 @@ export class LiveChords {
     continuing: boolean,
     as: { o?: HarmonyOptions; next?: number | null; louder?: number } = {}
   ): void {
+    if (f.part === 'drums') {
+      this.playDrums(f, span, now, meter);
+      return;
+    }
     const v = this.voiceOf(f);
     const bar = segs[0].bar;
     const w = this.waiting;
@@ -904,6 +931,10 @@ export class LiveChords {
     }
     if (as.louder) notes = notes.map((n) => ({ ...n, v: Math.min(127, n.v + as.louder!) }));
     if (w && !as.o) notes = this.thinned(f, notes, span, segs, bar, meter, style, o.seed, !continuing);
+    // kept for the drums (rendered after the chords and bass, same span)
+    if (!this.rendered || this.rendered.t !== span.t || this.rendered.end !== span.end) this.rendered = { t: span.t, end: span.end };
+    const part = f.part === 'bass' ? 'bass' : 'chords';
+    this.rendered[part] = [...(this.rendered[part] ?? []), ...notes];
     if (!notes.length) return;
     const first = Math.min(...notes.map((n) => n.t));
     // the sustain pedal as worked over these notes; switched off (or nothing to pedal): it lifts
@@ -941,6 +972,27 @@ export class LiveChords {
     v.spanTokens.clear();
     for (const n of notes) this.schedule(f.id, v, n);
     for (const c of pedal) this.schedulePedal(f.id, v, c);
+  }
+
+  /**
+   * A drums zone's span (drums.ts): its kick on the bass's notes of the same span, the hats leaning into
+   * the chords'; waiting and the ending are the engine's (`quiet`, `ending`). Hits from the span on that
+   * were queued before go (a chord change renders the rest of the bar again: the same hits, the kick
+   * following the new bass); hits sounding keep their note-offs
+   */
+  private playDrums(f: Follower, span: { t: number; end: number }, now: number, meter: Meter, ending?: DrumCtx['ending']): void {
+    if (!f.drums) return;
+    const v = this.voiceOf(f);
+    const r = this.rendered && this.rendered.t === span.t && this.rendered.end === span.end ? this.rendered : null;
+    const hits = drumsOf(span, { ...f.drums, quiet: this.waiting, salt: this.waitSalt }, { meter, bass: r?.bass, chords: r?.chords, ending });
+    const cut = Math.max(span.t, now);
+    const dropped = new Set(this.queue.filter((e) => e.f === f.id && e.on && e.at >= cut - 0.01).map((e) => e.token));
+    this.queue = this.queue.filter((e) => !dropped.has(e.token));
+    // (the drums don't use span tokens: they'd only grow)
+    v.spanTokens.clear();
+    // (from where the queue was cleared: an earlier hit was played already)
+    for (const h of hits) if (h.t >= cut - 0.01) this.schedule(f.id, v, { t: h.t, d: h.d, n: h.s, v: h.v });
+    v.spanTokens.clear();
   }
 
   /**
