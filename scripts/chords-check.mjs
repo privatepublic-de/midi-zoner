@@ -20,6 +20,8 @@
  *     --styles a,b       chord styles to run (default piano,pop,ambient)
  *     --tune <text>      only tunes whose name contains it
  *     --chords           print the chords per bar too
+ *     --voicings         instead: what Spread does to the voicings (loop path, no style): width,
+ *                        voices, the lowest note, chords over the line's notes sounding with them
  *     --dist <dir>       the compiled modules (default dist/modules)
  */
 import { createRequire } from 'module';
@@ -149,6 +151,33 @@ function chart(tune, line, spans) {
     rows.push(cells.map((c, i) => (i > 0 && c === cells[i - 1] ? '.' : c).padEnd(6)).join(''));
   }
   return rows;
+}
+
+if (args.includes('--voicings')) {
+  const { DEFAULT_CHORD_SETTINGS } = require(path.join(dist, 'zone', 'chord-settings.js'));
+  const name = (n) => ['C', 'C#', 'D', 'Eb', 'E', 'F', 'F#', 'G', 'Ab', 'A', 'Bb', 'B'][n % 12] + (Math.floor(n / 12) - 1);
+  console.log('spread  width  voices  lowest  over the line');
+  for (const spread of [0, 0.2, 0.4, 0.55, 0.7, 0.85, 1]) {
+    const o = harmonyOptions({ ...DEFAULT_CHORD_SETTINGS, spread, colour: 0.5 });
+    let n = 0, width = 0, voices = 0, low = 127, over = 0;
+    for (const tune of TUNES) {
+      if (opt('--tune') && !tune.name.toLowerCase().includes(opt('--tune').toLowerCase())) continue;
+      const line = lineOf(tune);
+      const a = H.harmonize(line.notes, line.length, tune.meter, o);
+      const at = new Map();
+      for (const x of a.notes) at.set(x.t, [...(at.get(x.t) ?? []), x.n]);
+      for (const [t, v] of at) {
+        const top = Math.max(...v);
+        n++;
+        width += top - Math.min(...v);
+        voices += v.length;
+        low = Math.min(low, ...v);
+        if (line.notes.some((m) => m.t <= t && m.t + m.d > t && m.n < top)) over++;
+      }
+    }
+    console.log(`${spread.toFixed(2).padEnd(8)}${(width / n).toFixed(1).padEnd(7)}${(voices / n).toFixed(1).padEnd(8)}${name(low).padEnd(8)}${((100 * over) / n).toFixed(0)}%`);
+  }
+  process.exit(0);
 }
 
 const styles = (opt('--styles') ?? 'piano,pop,ambient').split(',');

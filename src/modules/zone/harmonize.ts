@@ -94,6 +94,8 @@ export interface HarmonyOptions {
   unfold?: number;
   /** semitones up or down from where the voicing would go */
   register?: number;
+  /** chords: 0 close and drop 2 (as always) … 0.2 open (drop 3, drop 2+4, open triads) … 0.55 wide (a low pair and the rest an octave or more over it) … 1 as wide as fits */
+  spread?: number;
   /** the bass: 0 roots held … root and fifth … with approach notes … 1 walking, with skips */
   bassMove?: number;
   /** the bass: 0 straight … anticipations and off-beats … 1 wild (16th pickups and re-strikes) */
@@ -923,10 +925,16 @@ function powerVoicings(chord: Chord, low: number, high: number): number[][] {
   return out;
 }
 
-function voicings(tones: number[], low: number, high: number): number[][] {
+/**
+ * Voicings in range by Spread: close position and drop 2 (at 0, as always); from 0.2 open ones:
+ * drop 3 and drop 2+4, open triads (1-5-3, a tenth); from 0.55 wide: a low pair (the lowest tone and
+ * its fifth, seventh or tenth, as a left hand) with the rest an octave or more over its lowest
+ */
+function voicings(tones: number[], low: number, high: number, spread = 0, root = tones[0]): number[][] {
   // every inversion, close and open (drop 2), in range
   const out: number[][] = [];
   const n = tones.length;
+  const sorted = (v: number[]) => [...v].sort((a, b) => a - b);
   for (let inv = 0; inv < n; inv++) {
     const order = [...tones.slice(inv), ...tones.slice(0, inv)];
     for (let base = low - 12; base <= high; base++) {
@@ -937,9 +945,62 @@ function voicings(tones: number[], low: number, high: number): number[][] {
         while (x % 12 !== order[i]) x++;
         close.push(x);
       }
-      const drop2 = n >= 4 ? [close[n - 2] - 12, ...close.filter((_, i) => i !== n - 2)].sort((a, b) => a - b) : null;
-      for (const v of drop2 ? [close, drop2] : [close]) {
+      const vs = [close];
+      if (n >= 4) vs.push(sorted([close[n - 2] - 12, ...close.filter((_, i) => i !== n - 2)]));
+      if (spread >= 0.2) {
+        if (n >= 4) {
+          // drop 3, drop 2+4
+          vs.push(sorted([close[n - 3] - 12, ...close.filter((_, i) => i !== n - 3)]));
+          vs.push(sorted([close[n - 2] - 12, close[n - 4] - 12, ...close.filter((_, i) => i !== n - 2 && i !== n - 4)]));
+        } else if (n === 3) {
+          // open triads: the middle tone an octave up (1-5-3 from root position: a tenth on top)
+          vs.push([close[0], close[2], close[1] + 12]);
+        }
+      }
+      for (const v of vs) {
         if (v[0] >= low && v[v.length - 1] <= high) out.push(v);
+      }
+    }
+  }
+  if (spread >= 0.55 && n >= 2) out.push(...wideVoicings(tones, low, high, root));
+  return out;
+}
+
+/**
+ * Two hands: a low pair, the rest an octave or more over its lowest note; three on top with the
+ * root or the pair's notes doubled, or, short of room under the line, only the chord's own
+ */
+function wideVoicings(tones: number[], low: number, high: number, root: number): number[][] {
+  const out: number[][] = [];
+  for (const b0 of tones) {
+    if (isNinth(b0, root)) continue;
+    // the pair's top, as a left hand plays it: the fifth, the seventh, the tritone of a dominant's
+    // guide tones or the tenth (else the low note alone)
+    const iv = (pc: number) => (pc - b0 + 12) % 12;
+    const step = [7, 10, 11, 6, 16].map((i) => ({ i, pc: tones.find((pc) => iv(pc) === i % 12) })).find((x) => x.pc !== undefined);
+    const partner = step?.pc;
+    const own = tones.filter((pc) => pc !== b0 && pc !== partner);
+    const full = [...own];
+    for (const d of [root, partner, b0]) if (full.length < 3 && d !== undefined && tones.includes(d) && !full.includes(d)) full.push(d);
+    for (const rest of full.length > own.length && own.length >= 2 ? [full, own] : [full]) {
+      if (!rest.length) continue;
+      // in order round the octave, so that turning it gives its inversions
+      rest.sort((a, c) => a - c);
+      for (let b = low; b <= high - 12; b++) {
+        if (b % 12 !== b0) continue;
+        const pair = step ? [b, b + step.i] : [b];
+        for (let inv = 0; inv < rest.length; inv++) {
+          const order = [...rest.slice(inv), ...rest.slice(0, inv)];
+          let x = Math.max(b + 12, pair[pair.length - 1] + 3);
+          while (x % 12 !== order[0]) x++;
+          const upper = [x];
+          for (let i = 1; i < order.length; i++) {
+            let y = upper[i - 1] + 1;
+            while (y % 12 !== order[i]) y++;
+            upper.push(y);
+          }
+          if (upper[upper.length - 1] <= high) out.push([...pair, ...upper]);
+        }
       }
     }
   }
@@ -1337,8 +1398,35 @@ export interface Range {
 
 export function rangeFor(line: LineNote[], o: HarmonyOptions): Range {
   const reg = registerFor(line, o.register ?? 0);
+  // open voicings need room: with Spread the range grows downwards (the top stays where it was,
+  // under the line), to G2 at most, over a bass zone to C3
+  const down = Math.round(spreadOf(o) * 14);
   // a register moved towards the line may cross into it
-  return { low: o.low ?? reg.low, high: o.high ?? reg.high, over: reg.over, around: reg.around, shift: Math.round(o.register ?? 0) };
+  return {
+    low: o.low ?? Math.min(reg.low, Math.max(o.shell ? FLOOR : WIDE_FLOOR, reg.low - down)),
+    high: o.high ?? reg.high,
+    over: reg.over,
+    around: reg.around,
+    shift: Math.round(o.register ?? 0)
+  };
+}
+
+/** Wide voicings go down to G2 at most (a left hand's fifth; lower is the bass's); over a bass zone to C3 */
+const WIDE_FLOOR = 43;
+
+function spreadOf(o: HarmonyOptions): number {
+  return Math.max(0, Math.min(1, o.spread ?? 0));
+}
+
+/** A 9th (or b9) of the chord: no low note of an open voicing */
+function isNinth(n: number, root: number): boolean {
+  const i = (n - root + 120) % 12;
+  return i === 1 || i === 2;
+}
+
+/** A voicing's width wanted by Spread (semitones, 0: no wish, as always) */
+function spreadWish(spread: number): number {
+  return spread <= 0 ? 0 : 12 + spread * 13;
 }
 
 /** A chord's voicing: near the last one, clear of the line's notes (`lineNotes`: sounding with it) */
@@ -1346,7 +1434,9 @@ export function voiceChord(chord: Chord, key: Key, o: HarmonyOptions, lineNotes:
   const { low, high, over, around, shift } = r;
   const tones = voicedTones(chord, key, o.colour, lineNotes.map((n) => n % 12), o.harmony, !!o.shell);
   // power chords (Colour at its very bottom): root, fifth and the octave, no third
-  let cands = isPower(o) ? powerVoicings(chord, low, high) : voicings(tones, low, high);
+  const spread = spreadOf(o);
+  const wish = isPower(o) ? 0 : spreadWish(spread);
+  let cands = isPower(o) ? powerVoicings(chord, low, high) : voicings(tones, low, high, spread, chord.root % 12);
   if (!cands.length) cands = voicings(QUALITY[chord.quality].map((x) => (chord.root + x) % 12), low - 3, high + 7);
   if (!cands.length) cands = [QUALITY[chord.quality].map((x) => low + ((chord.root + x - low + 120) % 12))].map((v) => v.sort((a, b) => a - b));
   const cost = (v: number[]) =>
@@ -1359,8 +1449,13 @@ export function voiceChord(chord: Chord, key: Key, o: HarmonyOptions, lineNotes:
       ? 0
       : over
         ? Math.max(0, (lineNotes.length ? Math.max(...lineNotes) : 0) + Math.min(0, shift) - v[0]) * 0.8
-        : Math.max(0, v[v.length - 1] - (lineNotes.length ? Math.min(...lineNotes) : 127) - Math.max(0, shift)) * 0.8) +
-    mud(v);
+        : // a wide voicing reaches down for its width, not up over the line
+        Math.max(0, v[v.length - 1] - (lineNotes.length ? Math.min(...lineNotes) : 127) - Math.max(0, shift)) * (wish ? 0.8 + 2 * spread : 0.8)) +
+    mud(v) +
+    // Spread: narrower than wished costs (a wide voicing still moves smoothly)
+    (wish ? Math.max(0, wish - (v[v.length - 1] - v[0])) * (0.5 + spread) : 0) +
+    // and a 9th doesn't go to the bottom of an open voicing (it sounds as the bass)
+    (wish && isNinth(v[0], chord.root) ? 8 : 0);
   return cands.reduce((a, b) => (cost(b) < cost(a) ? b : a), cands[0]);
 }
 

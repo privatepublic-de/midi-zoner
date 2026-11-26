@@ -1073,6 +1073,7 @@ const MORE: Record<ChordPart, SliderSpec[]> = {
     { k: 'accents', label: 'Accents', left: 'On-beat', right: 'Off-beat', title: 'Louder on the beat or off it; with Barking up, where the barks fall (middle: the rhythm\'s own strong hits)' },
     { k: 'changes', label: 'Chord changes', left: 'Slow', right: 'Fast', title: 'How often the chord changes; towards Slow, live chords also let passing and off-key notes go by' },
     { k: 'unfold', label: 'Build-up', left: 'Together', right: 'Rolled', title: 'Chords rolled, the 7th and 9th coming in later' },
+    { k: 'spread', label: 'Spread', left: 'Close', right: 'Wide', title: 'How far apart the chord’s notes are: Close keeps them near each other (as before Spread), towards the middle open voicings, Wide a low note and its fifth or seventh with the rest an octave or more over them, as with two hands; the top stays under the line (double-click: Close)' },
     { k: 'register', label: 'Register', left: 'Lower', right: 'Higher', min: -12, max: 12, step: 1, title: 'Where the chords sit: semitones down or up (double-click: back to 0)' },
     { k: 'tensions', label: '7th & 9th', left: 'Softer', right: 'Louder', title: 'The 7th, 9th and b5 softer or louder than the triad' },
     { k: 'vary', label: 'Human', left: 'Exact', right: 'Loose', title: 'Velocities vary a little, as a player\'s would' }
@@ -1097,7 +1098,7 @@ const LICKS_SLIDER: SliderSpec = {
   title: 'Answers the zone it follows: a phrase you end with a rest is answered in the rest, the same place in the bar a bar later (it stops when you play again). A bass takes a few of its notes, moved with the chords, into the gaps of its own line, and from about a third up doubles a riff you play again; chords answer with the phrase’s rhythm as chord hits, with a little triplet feel, and from about a third up strike along with a rhythm you play again. Live only: a chord loop kept with Rec has chords only (double-click: never)'
 };
 
-const MIDDLE: Partial<Record<keyof ChordSettings, number>> = { busy: 0.5, fills: 0, licks: 0, length: 0.5, accents: 0.5, tensions: 0.5, register: 0, harmony: 0.3, colour: 0.4, bass: 0.5, vary: 0, changes: 0.5, unfold: 0, sync: 0, bark: 0 };
+const MIDDLE: Partial<Record<keyof ChordSettings, number>> = { busy: 0.5, fills: 0, licks: 0, length: 0.5, accents: 0.5, tensions: 0.5, register: 0, spread: 0, harmony: 0.3, colour: 0.4, bass: 0.5, vary: 0, changes: 0.5, unfold: 0, sync: 0, bark: 0 };
 
 /** The zone's block and, while the Chords sheet shows the zone, the sheet's */
 function blocksOf(zone: Zone): HTMLElement[] {
@@ -1293,7 +1294,7 @@ function blockHTML(zone: Zone): string {
         : swingRow + slider(row('accents')) + pedalRow;
   const chordsGroup =
     part === 'chords'
-      ? slider(row('changes')) + bluesRow + slider(row('register')) + slider(row('tensions'))
+      ? slider(row('changes')) + bluesRow + slider(row('register')) + slider(row('spread')) + slider(row('tensions'))
       : drums
         ? ''
         : slider(row('harmony')) + slider(row('changes'));

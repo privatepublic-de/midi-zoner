@@ -7809,6 +7809,9 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
   display: grid;
   /* a choice wider than a slider (Sustain) widens the column, never runs into the next group */
   grid-template-columns: max-content minmax(168px, max-content);
+  /* never narrower than its rows: a narrow dock scrolls the block sideways instead (Sustain's
+     choices ran into Register) */
+  min-width: max-content;
   column-gap: 14px;
   row-gap: 9px;
   align-items: center;

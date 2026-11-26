@@ -29,6 +29,7 @@ export interface ChordSettings {
   changes: number; // 0 slow … 1 fast
   unfold: number; // build-up
   register: number; // semitones
+  spread: number; // voicings: 0 close and drop 2 (as always) … 1 wide
   tensions: number; // 0 softer … 1 louder (0.5 even)
   vary: number;
   bass: number; // bass moves: 0 roots … 1 walking
@@ -63,6 +64,7 @@ export const DEFAULT_CHORD_SETTINGS: ChordSettings = {
   changes: 0.5,
   unfold: 0,
   register: 0,
+  spread: 0,
   tensions: 0.5,
   vary: 0,
   bass: 0.5,
@@ -110,6 +112,7 @@ export function chordSettingsFrom(x: unknown): ChordSettings {
     changes: clamp01(o.changes, d.changes),
     unfold: clamp01(o.unfold, d.unfold),
     register: reg,
+    spread: clamp01(o.spread, d.spread),
     tensions: clamp01(o.tensions, d.tensions),
     vary: clamp01(o.vary, d.vary),
     bass: clamp01(o.bass, d.bass),
@@ -221,6 +224,7 @@ export function harmonyOptions(s: ChordSettings): HarmonyOptions {
     rhythm: (s.rhythm + 0.5) / RHYTHMS.length,
     colour: s.colour,
     register: s.register,
+    spread: s.spread,
     unfold: s.unfold,
     length: s.length,
     accents: s.accents * 2 - 1,

@@ -26,7 +26,7 @@ export const CHORD_STYLES: ChordStyle[] = [
     id: 'strings',
     group: 'Calm',
     name: 'String pad',
-    chords: { harmony: 0.25, colour: 0.45, rhythm: 0, length: 0.9, changes: 0.25, unfold: 0.7, register: 3, tensions: 0.4, vary: 0.1, wait: 0 },
+    chords: { spread: 0.85, harmony: 0.25, colour: 0.45, rhythm: 0, length: 0.9, changes: 0.25, unfold: 0.7, register: 3, tensions: 0.4, vary: 0.1, wait: 0 },
     bass: { bass: 0.05, length: 0.9, vary: 0.05 },
     drums: { beat: 6, busy: 0.3, fills: 0 }
   },
@@ -84,7 +84,7 @@ export const CHORD_STYLES: ChordStyle[] = [
     id: 'ballad',
     group: 'Calm',
     name: 'Ballad',
-    chords: { harmony: 0.25, colour: 0.8, rhythm: 8, length: 0.9, changes: 0.35, unfold: 0.55, register: 0, tensions: 0.45, vary: 0.2 },
+    chords: { spread: 0.55, harmony: 0.25, colour: 0.8, rhythm: 8, length: 0.9, changes: 0.35, unfold: 0.55, register: 0, tensions: 0.45, vary: 0.2 },
     bass: { bass: 0.3, length: 0.9, vary: 0.1 },
     drums: { beat: 5, busy: 0.4, fills: 0.15 }
   },
@@ -148,7 +148,7 @@ export const CHORD_STYLES: ChordStyle[] = [
     id: 'modal',
     group: 'Calm',
     name: 'Modal',
-    chords: { harmony: 0.8, colour: 0.7, rhythm: 0, length: 0.85, changes: 0.2, unfold: 0.5, vary: 0.15 },
+    chords: { spread: 0.45, harmony: 0.8, colour: 0.7, rhythm: 0, length: 0.85, changes: 0.2, unfold: 0.5, vary: 0.15 },
     bass: { bass: 0.05, length: 0.85, vary: 0.05, pedal: 1 },
     drums: { beat: 2, busy: 0.4, fills: 0.25, vary: 0.3 }
   },
@@ -156,7 +156,7 @@ export const CHORD_STYLES: ChordStyle[] = [
     id: 'ambient',
     group: 'Calm',
     name: 'Ambient',
-    chords: { harmony: 0.75, colour: 0.6, rhythm: 0, length: 1, changes: 0.1, unfold: 0.9, register: 4, tensions: 0.4, vary: 0.1, wait: 0 },
+    chords: { spread: 0.8, harmony: 0.75, colour: 0.6, rhythm: 0, length: 1, changes: 0.1, unfold: 0.9, register: 4, tensions: 0.4, vary: 0.1, wait: 0 },
     bass: { bass: 0, length: 1, pedal: 1 },
     drums: { beat: 6, busy: 0.25, fills: 0 }
   },
@@ -164,7 +164,7 @@ export const CHORD_STYLES: ChordStyle[] = [
     id: 'gospel',
     group: 'Soul & groove',
     name: 'Gospel',
-    chords: { harmony: 0.15, colour: 0.6, rhythm: 1, length: 0.55, bark: 0.55, accents: 0.9, changes: 0.55, unfold: 0.3, tensions: 0.55, vary: 0.3 },
+    chords: { spread: 0.65, harmony: 0.15, colour: 0.6, rhythm: 1, length: 0.55, bark: 0.55, accents: 0.9, changes: 0.55, unfold: 0.3, tensions: 0.55, vary: 0.3 },
     bass: { bass: 0.75, length: 0.6, sync: 0.2, vary: 0.25 },
     drums: { beat: 0, busy: 0.55, fills: 0.5, bark: 0.5 }
   }
