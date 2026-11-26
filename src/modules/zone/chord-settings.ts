@@ -39,7 +39,7 @@ export interface ChordSettings {
   blues: number; // 1: the key's I, IV and V are dominant sevenths
   subs: number; // chords, 1: jazz substitutes (tritone substitutes, related ii chords)
   pedal: number; // bass, 1: the key's tonic held under the chords (a pedal point)
-  wait: number; // 1: while the line rests the chords, bass and drums wait for it (play on looser); 0: play on as before
+  wait: number; // 1: while the line rests the chords, bass and drums wait for it (play on looser); 0: play on as before (the default: Wait is chosen, Nov 26)
   licks: number; // 0 never … 1 often: licks of the line answered in its rests and riffs doubled (licks.ts), live only
   beat: number; // drums: index in BEATS (drums.ts)
   busy: number; // drums: 0 sparse … 1 busy
@@ -73,7 +73,7 @@ export const DEFAULT_CHORD_SETTINGS: ChordSettings = {
   blues: 0,
   subs: 0,
   pedal: 0,
-  wait: 1,
+  wait: 0,
   licks: 0,
   beat: 0,
   busy: 0.5,
@@ -120,7 +120,7 @@ export function chordSettingsFrom(x: unknown): ChordSettings {
     blues: o.blues === 1 ? 1 : 0,
     subs: o.subs === 1 ? 1 : 0,
     pedal: o.pedal === 1 ? 1 : 0,
-    wait: o.wait === 0 ? 0 : 1,
+    wait: o.wait === 1 ? 1 : 0,
     licks: clamp01(o.licks, d.licks),
     beat: typeof o.beat === 'number' && Number.isInteger(o.beat) && o.beat >= 0 && o.beat < BEATS.length ? o.beat : 0,
     busy: clamp01(o.busy, d.busy),
