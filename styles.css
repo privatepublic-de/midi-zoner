@@ -7847,6 +7847,8 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
   color: var(--slate-dim);
   font-size: 10px;
   line-height: 11px;
+  /* the end words never wrap (Off-beat broke at its hyphen: the box ends at the track's end) */
+  white-space: nowrap;
   opacity: 0;
   transition: opacity 120ms;
   pointer-events: none;
