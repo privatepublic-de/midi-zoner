@@ -933,6 +933,7 @@ export function updateChordChips(): void {
       : `${what} on/off · follows ${lineLabel(line)}${deciders.get(line.id)?.key ? ' · ' + keyLabel(deciders.get(line.id)!.key!) : ''}`;
     if (chip.title !== title) chip.title = title;
   });
+  showSheetChords();
 }
 
 /** Chord names for a zone's lane between song positions: its loop's chords, or the ones played live */
@@ -1485,9 +1486,26 @@ function renderSheetBar(): void {
       const title = z === zone ? `${name}: shown` : `Show ${name}'s ${part === 'bass' ? 'bass' : 'chords'}`;
       // the part only when the name doesn't say it ("3 Chords", not "3 Chords chords")
       const tag = z.label.toLowerCase().includes(part) ? '' : `<small>${part}</small>`;
-      return `<button class="chs-zchip${z === zone ? ' sel' : ''}" data-zone-id="${escapeHTML(z.id)}" data-colorindex="${escapeHTML(colour(z))}" title="${escapeHTML(title)}">${escapeHTML(name)}${tag}</button>`;
+      return `<button class="chs-zchip${z === zone ? ' sel' : ''}" data-zone-id="${escapeHTML(z.id)}" data-colorindex="${escapeHTML(colour(z))}" title="${escapeHTML(title)}">${escapeHTML(name)}${tag}<span class="chs-now none">–</span></button>`;
     })
     .join('');
+  showSheetChords();
+}
+
+/** The sheet's zone chips: the chord each zone plays (stopped: its loop's first), a dim "–" while none */
+function showSheetChords(): void {
+  if (!sheet || !isChordsSheetOpen()) return;
+  for (const chip of sheet.querySelectorAll<HTMLElement>('.chs-zchip')) {
+    const z = hooks.zones().find((x) => x.id === chip.dataset.zoneId);
+    const el = chip.querySelector<HTMLElement>('.chs-now');
+    if (!z || !el) continue;
+    const chord = chordNow(z);
+    const text = chord || '–';
+    if (el.textContent === text) continue;
+    el.textContent = text;
+    el.classList.toggle('none', !chord);
+    el.title = chord ? `Plays ${chord}` : 'No chord sounding';
+  }
 }
 
 function initSheet(): void {

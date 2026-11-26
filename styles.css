@@ -3,6 +3,8 @@
    ============================================================= */
 
 :root {
+  /* a chord name's slot (cards' Chords switch, the Chords sheet's zone chips): the longest name, "F#m(maj7)", bold */
+  --chord-slot: 4.6em;
   /* Slate surfaces, shared with xr18-console: window, panels, raised controls, inset fields */
   --slate-bg: #0e1013;
   --slate-panel: #22272e;
@@ -1999,9 +2001,10 @@ body:not(.track-view):not(.minimized) #zones > .zone > .channels {
   > :is(.ch.showseq, .ch.showarp, .ch.showchords) { order: 4; margin-left: 0; }
   /* a chords zone: "Chords Am" in one switch (the chord sounding after its part) */
   > .ch.showchords > .chc-part { display: inline; }
-  /* the chord in a slot as wide as the widest name ("F#sus4"), a dim "–" while none sounds, so the
-     switch keeps its width and Loop beside it doesn't move as chords change (Nov 21) */
-  > .ch.showchords > .chc-now { display: inline-block; min-width: 46px; font-weight: 600; font-size: 15px; color: var(--text-base-color); }
+  /* the chord in a slot as wide as the longest name ("F#m(maj7)"), a dim "–" while none sounds, so
+     the switch keeps its width and Loop beside it doesn't move as chords change (Nov 21; Nov 26:
+     the slot was a minimum for "F#sus4", longer names widened it) */
+  > .ch.showchords > .chc-now { display: inline-block; width: var(--chord-slot); overflow: hidden; white-space: nowrap; font-weight: 600; font-size: 15px; color: var(--text-base-color); }
   > .ch.showchords.no-chord > .chc-now { font-size: 0; }
   > .ch.showchords.no-chord > .chc-now::before { content: '–'; font-size: 15px; font-weight: 400; color: var(--slate-dim); }
   > .chordnow { display: none !important; }
@@ -7981,6 +7984,22 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
   small {
     color: var(--slate-dim);
     font-size: 11px;
+  }
+  /* the chord sounding, in a slot as wide as the longest name ("F#m(maj7)"), a dim "–" while
+     none, so the chips never change width (Nov 26, the user's pick from mocks) */
+  .chs-now {
+    display: inline-block;
+    width: var(--chord-slot);
+    margin-left: 2px;
+    overflow: hidden;
+    white-space: nowrap;
+    text-align: left;
+    font-weight: 600;
+    color: var(--text-base-color);
+    &.none {
+      font-weight: 400;
+      color: var(--slate-dim);
+    }
   }
   &:hover {
     color: var(--text-base-color);
