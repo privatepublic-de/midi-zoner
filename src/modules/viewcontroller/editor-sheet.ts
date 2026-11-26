@@ -4,7 +4,8 @@ import { zonePrefix } from './action-labels';
 
 /**
  * The header shared by the full-window editor panels (piano roll, controller editor):
- * zone chip, play/stop, the panel's own tools, undo/redo naming the step, Done.
+ * zone chip, play/stop, the panel's own tools, undo/redo (the step named in their tooltips only:
+ * a label made the bar too busy, Nov 26, the user's call), Done.
  * Edits apply as they happen, so Done (like Esc or a click outside) only closes.
  */
 
@@ -42,7 +43,6 @@ function renderHistory(sheet: HTMLElement): void {
   const undoName = stepName(sheet, history.undoLabel);
   const redoName = stepName(sheet, history.redoLabel);
   undo.disabled = !history.canUndo;
-  (undo.querySelector('.es-step') as HTMLElement).textContent = undoName;
   undo.title = undoName ? `Undo ${undoName} (⌘Z)` : 'Undo (⌘Z)';
   redo.disabled = !history.canRedo;
   redo.title = redoName ? `Redo ${redoName} (⇧⌘Z)` : 'Redo (⇧⌘Z)';

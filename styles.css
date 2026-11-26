@@ -4828,7 +4828,7 @@ body.running .drumSequencer .lane-expand-toggle {
 :is(#ccEditor, #pianoRollOverlay, #chordsSheet) .es-bar :is(button, .es-button):hover:not(:disabled) {
   background-image: linear-gradient(var(--hover-tint), var(--hover-tint));
 }
-/* undo / redo name the step: text, not buttons to look at */
+/* undo / redo: quiet icons, the step only in their tooltips */
 :is(#ccEditor, #pianoRollOverlay, #chordsSheet) .es-bar :is(.es-undo, .es-redo) {
   background-color: transparent;
   box-shadow: none;
@@ -4844,12 +4844,6 @@ body.running .drumSequencer .lane-expand-toggle {
   max-width: 24rem;
   overflow: hidden;
   text-overflow: ellipsis;
-}
-.es-undo .es-step {
-  max-width: 18ch;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--brighter-3);
 }
 
 /* Play / stop mirrors the toolbar's Start button; hidden while an external clock leads */
@@ -5963,9 +5957,6 @@ body.minimized .midi-led.on {
 @media (max-width: 820px) {
   .editor-sheet {
     inset: 8px;
-  }
-  .es-undo .es-step {
-    display: none;
   }
   .cce-body {
     grid-template-columns: 1fr;
