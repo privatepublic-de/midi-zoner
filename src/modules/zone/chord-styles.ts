@@ -164,6 +164,14 @@ export function styleById(id: string): ChordStyle | undefined {
   return CHORD_STYLES.find((s) => s.id === want);
 }
 
+/** "No style": the default settings, straight (Nov 26, the user's ask: picking it resets the zones) */
+export const NO_STYLE: ChordStyle = { id: '', name: 'No style', group: '', chords: {}, bass: {} };
+
+/** The zone's style, or No style (none, or one that was dropped) */
+export function styleOrNone(id: string): ChordStyle {
+  return styleById(id) ?? NO_STYLE;
+}
+
 /** A part's full settings in a style (the other settings at their defaults) */
 export function styleSettings(style: ChordStyle, part: ChordPart): ChordSettings {
   const chords = { ...DEFAULT_CHORD_SETTINGS, ...style.chords, seed: 0, style: style.id };
@@ -182,8 +190,7 @@ export function styleSettings(style: ChordStyle, part: ChordPart): ChordSettings
 
 /** The zone's settings were changed away from its style (Other chords doesn't count) */
 export function differsFromStyle(s: ChordSettings, part: ChordPart): boolean {
-  const style = styleById(s.style);
-  if (!style) return false;
+  const style = styleOrNone(s.style);
   const want = styleSettings(style, part);
   return (Object.keys(want) as (keyof ChordSettings)[]).some(
     // Sustain and licks are the player's habits, kept through a style (applyStyle())

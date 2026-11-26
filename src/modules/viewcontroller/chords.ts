@@ -23,7 +23,7 @@ import { LiveChords, HeardNote, Follower, Send, heardChords, HEARD_BARS, PEDAL }
 import { SUSTAIN } from '../zone/gestures';
 import { ChordPart, ChordPlan, ChordSettings, DEFAULT_CHORD_SETTINGS, harmonyOptions, loopSig, BASS_RHYTHM_ORDER, rhythmFor, rhythmName } from '../zone/chord-settings';
 import MIDI from '../midi';
-import { STYLE_GROUPS, stylesIn, styleById, styleSettings, differsFromStyle } from '../zone/chord-styles';
+import { STYLE_GROUPS, stylesIn, styleById, styleOrNone, styleSettings, differsFromStyle } from '../zone/chord-styles';
 import { initSheetHeader, setSheetZone } from './editor-sheet';
 
 interface Hooks {
@@ -1101,20 +1101,19 @@ function drawBlock(zone: Zone, el: HTMLElement): void {
   });
   el.querySelectorAll<HTMLElement>('.cb-best').forEach((b) => (b.hidden = !s.seed));
   // the style, marked • once something was changed since, with Reset beside it then
-  const st0 = styleById(s.style);
-  const differs = !!st0 && differsFromStyle(s, part);
+  // (No style: the defaults)
+  const st = styleOrNone(s.style);
+  const changed = differsFromStyle(s, part);
   el.querySelectorAll<HTMLElement>('.cb-reset').forEach((b) => {
-    b.hidden = !differs;
-    if (st0) b.title = `Back to ${st0.name}’s settings`;
+    b.hidden = !changed;
+    b.title = st.id ? `Back to ${st.name}’s settings` : 'Back to the default settings';
   });
   const sel = el.querySelector<HTMLSelectElement>('.cb-style');
   if (sel && document.activeElement !== sel) {
-    const st = styleById(s.style);
-    sel.value = st ? st.id : '';
-    const changed = differsFromStyle(s, part);
+    sel.value = st.id;
     for (const opt of sel.options) {
-      const name = styleById(opt.value)?.name ?? 'No style';
-      const text = st && opt.value === st.id && changed ? `${name} •` : name;
+      const name = styleOrNone(opt.value).name;
+      const text = opt.value === st.id && changed ? `${name} •` : name;
       if (opt.textContent !== text) opt.textContent = text;
     }
   }
@@ -1290,11 +1289,11 @@ function setSettings(zone: Zone, change: Partial<ChordSettings>, label = 'Chords
  * anew, and new chords for the line when it chooses them and its Harmony or Chord changes differed
  */
 function resetToStyle(zone: Zone): void {
-  const st = styleById(zone.chordSet.style);
-  if (!st || !zone.chords) return;
+  if (!zone.chords) return;
+  const st = styleOrNone(zone.chordSet.style);
   const s = zone.chordSet;
   const want: ChordSettings = { ...styleSettings(st, zone.chords.part), sustain: s.sustain, licks: s.licks, seed: s.seed };
-  setSettings(zone, want, `Reset to ${st.name}`, () => (zone.swingAmount = st.swing ?? 0));
+  setSettings(zone, want, st.id ? `Reset to ${st.name}` : 'Reset to Defaults', () => (zone.swingAmount = st.swing ?? 0));
 }
 
 /**
@@ -1302,8 +1301,8 @@ function resetToStyle(zone: Zone): void {
  * settings set, loops made of chords redone with new chords
  */
 function applyStyle(zone: Zone, id: string): void {
-  const style = styleById(id);
-  if (!style) return;
+  // No style: the defaults
+  const style = styleOrNone(id);
   const line = lineZoneOf(zone);
   // the chords change only when the zone choosing them gets the style: then every follower with a
   // loop made of chords gets the new ones, so they keep agreeing
@@ -1691,10 +1690,9 @@ function initBlockEvents(): void {
       return;
     }
     if (t.matches('.cb-style')) {
-      const st = styleById((t as HTMLSelectElement).value);
+      const st = styleOrNone((t as HTMLSelectElement).value);
       (t as HTMLSelectElement).blur();
-      if (st) applyStyle(zone, st.id);
-      else renderChordBlock(zone);
+      applyStyle(zone, st.id);
       return;
     }
     if (t.matches('.cb-follows')) {
