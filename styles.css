@@ -7504,8 +7504,8 @@ body.track-view:not(.minimized) .channels > .ch.showchords {
    groups on one grid, so every slider lines up), the actions in a footer (in the dock: in the top
    row, it is low) */
 .chords-block {
-  --cb-pad-w: 230px;
-  --cb-pad-h: 150px;
+  --cb-pad-w: 180px;
+  --cb-pad-h: 112px;
   grid-template-columns: auto auto;
   grid-template-areas: 'top top' 'pads more' 'foot foot';
   justify-content: start;
@@ -8071,12 +8071,12 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
   background: color-mix(in srgb, var(--zone-color) 36%, var(--slate-raise));
 }
 /* the Chords sheet: a panel over the cards, one size for every zone and setting (the largest
-   layout, a chords zone choosing the chords: pads and both More columns, 1269px, Which chords and
+   layout, a chords zone choosing the chords: pads and both More columns, 1180px, Which chords and
    Licks stacked, the tallest; a few px to spare), so it never jumps */
 #chordsSheet {
   inset: 60px auto auto 50%;
   transform: translateX(-50%);
-  width: min(1280px, calc(100vw - 48px));
+  width: min(1190px, calc(100vw - 48px));
   height: min(400px, calc(100vh - 84px));
   max-height: calc(100vh - 84px);
   outline: none;
@@ -8157,7 +8157,7 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
   }
 }
 /* narrow windows (the wide sheet and its margins don't fit): More under the pads, 740px at most */
-@media (max-width: 1327px) {
+@media (max-width: 1237px) {
   #chordsSheet {
     width: min(750px, calc(100vw - 48px));
     height: min(600px, calc(100vh - 84px));
