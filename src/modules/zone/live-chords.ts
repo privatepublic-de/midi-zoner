@@ -176,6 +176,8 @@ export const HEARD_TICKS = HEARD_BARS * 32 * PPQ;
 const LOG_BARS = MAX_LOOP_BARS + 8;
 /** Ticks after the beat when it listens again */
 const LISTEN = 12; // an 8th: passing and approach notes are mostly let go by then
+/** how much better than an 8th-early guess a chord must be to come in late (plus 0.4 × calm) */
+const EARLY_MARGIN = 0.3;
 
 /** Waiting starts after this much rest (bars) and has grown fully WAIT_GROW bars later */
 const WAIT_AFTER = 2;
@@ -240,6 +242,21 @@ function clashOf(w: number[], c: Chord, key: Key): number {
   return x;
 }
 
+/**
+ * How far the line's `span` (a bar) up to `end` repeats the same `back` ticks earlier (0…1): its notes found
+ * there by pitch class within a 16th of their place, both ways; two rests are a repeat, a rest and
+ * notes none. Live playing seldom repeats closely, a riff, a loop or a sequence does
+ */
+export function lineRepeats(heard: HeardNote[], end: number, span: number, back: number): number {
+  const win = (to: number) => heard.filter((h) => h.s >= to - span && h.s < to);
+  const now = win(end);
+  const then = win(end - back);
+  if (!now.length || !then.length) return now.length || then.length ? 0 : 1;
+  const found = (a: HeardNote[], b: HeardNote[], shift: number) =>
+    a.filter((h) => b.some((x) => x.n % 12 === h.n % 12 && Math.abs(x.s + shift - h.s) <= PPQ / 4)).length / a.length;
+  return Math.min(found(now, then, back), found(then, now, -back));
+}
+
 /** The V7 of a minor key, its leading tone in it (B7 in E minor) */
 function isMinorDominant(c: Chord, key: Key): boolean {
   return c.quality === '7' && c.root === (key.tonic + 7) % 12 && keyTones(key).length > 7;
@@ -262,7 +279,10 @@ export class LiveChords {
   private queue: Event[] = [];
   private voices = new Map<string, Voice>();
   private token = 0;
-  private check: { seg: Segment; at: number } | null = null;
+  /** a beat to check just after it (`correct()`); `early`: decided an 8th before it, with the chord before then */
+  private check: { seg: Segment; at: number; early: boolean; before: Chord | null } | null = null;
+  /** how far the line repeats what it played 4 and 8 bars back, for the beat being scored (0…1, `lineRepeats()`) */
+  private repeats: Record<number, number> = { 4: 0, 8: 0 };
   /** chords hinted around the beat being decided (song ticks): the line zone's sequence with Chord hints on */
   private hints: HintSpan[] = [];
   private hintsSeen = new Map<number, HintSpan>();
@@ -329,6 +349,13 @@ export class LiveChords {
       }
       return changed;
     }
+    // the beat just past is checked before the next one is decided: decided an 8th ahead, the next
+    // beat's decision falls on the same tick and would replace the check
+    if (this.check && pos >= this.check.at) {
+      const c = this.check;
+      this.check = null;
+      changed = this.correct(c, pos, heard(), o, followers, meter) || changed;
+    }
     if (seg) {
       // hints are kept as they come (the key needs the ones before this beat too), each by where it starts
       for (const h of hints?.() ?? []) this.hintsSeen.set(h.t, h);
@@ -344,11 +371,6 @@ export class LiveChords {
     }
     // an answer yields to the line coming back (checked on every tick until it starts, then every 16th)
     if (this.answer && (pos <= this.answer.span.from || pos % (PPQ / 4) === 0)) this.yieldAnswer(pos, heard);
-    if (this.check && pos >= this.check.at) {
-      const c = this.check;
-      this.check = null;
-      changed = this.correct(c.seg, pos, heard(), o, followers, meter) || changed;
-    }
     this.fire(pos, send);
     return changed;
   }
@@ -725,11 +747,17 @@ export class LiveChords {
       else if (c.kind === 'mod') x -= (0.25 + 0.4 * calm) * (1 - h);
       if (o.seed) x += (hashRoll(o.seed, seg.bar, c.root, QUALITY_INDEX[c.quality]) - 0.5) * 1.2 * len;
       x += freeNoise(o, seg, c) * len;
-      // the form: what was played here 4 and 8 bars ago
-      for (const [bars, k] of [[4, 0.3], [8, 0.5]]) {
-        const then = this.log.get(seg.t - bars * barTicks(meter));
-        if (then && then.root === c.root && then.quality === c.quality) x += k;
-      }
+      // the form: what was played here 4 and 8 bars ago, as far as the line repeats what it played
+      // then (a riff, a loop, a rest), and only to bring a change back (staying has its own bonus).
+      // The log is what these scores chose: counted for any line, a chord held for 8 bars (over a
+      // pedal note or a rest) or a two-bar swing it fell into won every beat after and the chords
+      // stopped following the line
+      const stays = !!prev && prev.root === c.root && prev.quality === c.quality;
+      if (!stays)
+        for (const [bars, k] of [[4, 0.3], [8, 0.5]]) {
+          const then = this.log.get(seg.t - bars * barTicks(meter));
+          if (then && then.root === c.root && then.quality === c.quality) x += k * this.repeats[bars];
+        }
       if (waiting) x += this.waitScore(seg, c, len);
       return { chord: c, score: x };
     });
@@ -821,6 +849,7 @@ export class LiveChords {
     // after the one it comes in on can stay on it
     const hintNow = this.hintAt(seg);
     const extra = hintNow && !vocabulary(this.key, Math.max(0, Math.min(1, o.harmony)), !!o.blues, !!o.subs).some((c) => fitsHint(c, hintNow.hint)) ? [chordForHint(hintNow.hint, this.key)] : [];
+    this.formAt(seg, now, played, meter);
     const ranked = this.scores(seg, w, o, meter, false, this.waiting && waited ? this.vamp : this.chord, extra).sort((a, b) => b.score - a.score);
     // a hint coming in on this beat: the best chord that fits it (its own when none of the key's
     // choices does); further on in a hint its chords are liked, and on the beat before the next
@@ -853,7 +882,7 @@ export class LiveChords {
     this.log.set(seg.t, this.waiting ? vamp : same ? prev! : best);
     this.trimLog(seg.t - LOG_BARS * barTicks(meter));
     // a hinted beat isn't corrected after it: the hint says what it is
-    this.check = coming || sh ? null : { seg, at: seg.t + LISTEN };
+    this.check = coming || sh ? null : { seg, at: seg.t + LISTEN, early: now < seg.t, before: prev };
     const barEnd = segs[segs.length - 1].end;
     if (same && seg.beat !== 0 && !back) {
       // the chord goes on; a follower without a voice (just switched on, or its zone replaced by undo) comes in now
@@ -865,20 +894,40 @@ export class LiveChords {
     return !same || this.key !== keyBefore;
   }
 
-  /** Just after the beat: the note played on it decides between the guess and a better chord */
-  private correct(seg: Segment, now: number, heard: HeardNote[], o: HarmonyOptions, followers: Follower[], meter: Meter): boolean {
+  /** How far the line repeats itself 4 and 8 bars back, up to this beat (for the form in `scores()`) */
+  private formAt(seg: Segment, now: number, heard: HeardNote[], meter: Meter): void {
+    const bar = barTicks(meter);
+    const end = Math.min(seg.t, now + 1);
+    // the line is heard HEARD_BARS back from now: past the beat (correcting it) both windows are as much shorter
+    const span = bar - Math.max(0, now + 1 - end);
+    for (const bars of [4, 8]) this.repeats[bars] = lineRepeats(heard, end, span, bars * bar);
+  }
+
+  /**
+   * Just after the beat: the note played on it decides between the guess and a better chord. A beat
+   * decided an 8th before it (pushes, a syncopated bass) was guessed without its note: it is decided
+   * again as on the beat, from the chord before it, and the better chord comes in late when it is
+   * better by a little; one decided on the beat only changes for a real clash and a clear margin
+   */
+  private correct(check: { seg: Segment; early: boolean; before: Chord | null }, now: number, heard: HeardNote[], o: HarmonyOptions, followers: Follower[], meter: Meter): boolean {
     if (!this.key || !this.chord) return false;
+    const seg = check.seg;
     const w = this.weights(seg, now, heard, meter, true);
-    const ranked = this.scores(seg, w, o, meter).sort((a, b) => b.score - a.score);
+    this.formAt(seg, now, heard, meter);
+    const ranked = this.scores(seg, w, o, meter, false, check.early ? check.before : this.chord).sort((a, b) => b.score - a.score);
     const cur = this.chord;
     const best = ranked[0];
     if (best.chord.root === cur.root && best.chord.quality === cur.quality) return false;
     const mine = ranked.find((r) => r.chord.root === cur.root && r.chord.quality === cur.quality);
-    // only when the guess really clashes with a note held on the beat, or two notes struck together on it
-    // (a double stop, a chord) both miss it; and the better chord is clearly better
-    const struck = this.struckOn(seg, now, heard);
-    const missed = struck.length >= 2 && !struck.some((pc) => chordTones(cur).includes(pc)) && struck.every((pc) => chordTones(best.chord).includes(pc));
-    if ((!missed && clashOf(w, cur, this.key) < 1.5) || (mine && best.score - mine.score < 1.2 + 0.8 * calmOf(o))) return false;
+    if (check.early) {
+      if (mine && best.score - mine.score < EARLY_MARGIN + 0.4 * calmOf(o)) return false;
+    } else {
+      // only when the guess really clashes with a note held on the beat, or two notes struck together on it
+      // (a double stop, a chord) both miss it; and the better chord is clearly better
+      const struck = this.struckOn(seg, now, heard);
+      const missed = struck.length >= 2 && !struck.some((pc) => chordTones(cur).includes(pc)) && struck.every((pc) => chordTones(best.chord).includes(pc));
+      if ((!missed && clashOf(w, cur, this.key) < 1.5) || (mine && best.score - mine.score < 1.2 + 0.8 * calmOf(o))) return false;
+    }
     this.chord = best.chord;
     this.vamp = best.chord;
     this.log.set(seg.t, best.chord);
