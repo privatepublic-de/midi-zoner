@@ -309,8 +309,10 @@ export class LiveChords {
     const bar = barTicks(meter);
     let target = pos + lead;
     // a beat nobody decided ahead (bar 1 after Start or an arrangement switch: there was no tick
-    // an 8th before it) is decided on it, so with a key heard before the followers come in on the 1
-    if (lead && this.key && !this.ending && !this.finished && !this.log.has(pos) && barSegments(Math.floor(pos / bar), meter).some((s) => s.t === pos)) target = pos;
+    // an 8th before it) is decided on it, so with a key heard before the followers come in on the 1;
+    // without one the drums do (they need no key)
+    const undecided = this.key ? !this.log.has(pos) : followers.some((f) => f.part === 'drums' && !this.voices.has(f.id));
+    if (lead && undecided && !this.ending && !this.finished && barSegments(Math.floor(pos / bar), meter).some((s) => s.t === pos)) target = pos;
     const segs = barSegments(Math.floor(target / bar), meter);
     const seg = segs.find((s) => s.t === target);
     // up to the cadence the chords go on as before (no bar left empty)
@@ -801,10 +803,9 @@ export class LiveChords {
     // no key yet: the coming bar may tell it (the chords come in with the line's first bar)
     if (!this.key && coming) this.updateKey({ ...seg, t: seg.t + barTicks(meter) }, heard, o, meter);
     if (!this.key) {
-      // the drums don't wait for a key: they come in with the line's first notes, on a bar's 1 (or now, just switched on)
-      if (played.length)
-        for (const f of followers)
-          if (f.part === 'drums' && (seg.beat === 0 || !this.voices.has(f.id))) this.play(f, NO_CHORD, { t: seg.t, end: segs[segs.length - 1].end }, segs, now, heard, meter, false);
+      // the drums don't wait for a key or the line's first notes: they play from the 1 (or the next beat, just switched on)
+      for (const f of followers)
+        if (f.part === 'drums' && (seg.beat === 0 || !this.voices.has(f.id))) this.play(f, NO_CHORD, { t: seg.t, end: segs[segs.length - 1].end }, segs, now, heard, meter, false);
       return false;
     }
     const waited = this.waiting;
