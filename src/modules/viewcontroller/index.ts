@@ -29,6 +29,7 @@ import { takeStore } from '../take-store';
 import { initMidiImport } from './midi-import';
 import { renderStepLocks } from './step-locks';
 import { isQuantizable, requestToggle, isPending, hasPendingToggles, takePendingToggles, markPending, setToggleBoundary } from './pending-toggles';
+import { initWaitChip, updateWaitChip } from './wait-chip';
 import { describeAction, labelForZone, zonePrefix, ARRANGEMENT_LETTERS } from './action-labels';
 import { Meter, DEFAULT_METER, METER_CHOICES, meterLabel, sameMeter, parseMeter, startsBeat } from '../meter';
 import { timeline, timelineMeter } from '../timeline';
@@ -397,17 +398,22 @@ function findTouchedNote(
 let landingToggles = false;
 
 /**
- * While the clock runs, a zone toggle waits for the next boundary (Setup → Switching → Zone switches)
- * when quantizing (the Quantize chip; Shift does the opposite). Pressing a waiting
- * toggle again cancels it.
+ * While the clock runs, a zone toggle waits for the next boundary (Setup → Switching → Zone switches;
+ * with "at once" it doesn't, Shift does the other). Pressing a waiting toggle again cancels it.
  */
 function waitsForBoundary(ev: MouseEvent, actionString: string): boolean {
   const [index, action] = actionString.split(':');
   const zone = zones.list[parseInt(index)];
   if (!zone || !isQuantizable(action) || landingToggles || !midiController.isClockRunning) return false;
-  if (!isPending(zone, action) && zones.toggleQuantOn === !!ev.shiftKey) return false;
+  if (!isPending(zone, action) && (zones.toggleQuantIndex !== 0) === !!ev.shiftKey) return false;
   requestToggle(zone, action);
   return true;
+}
+
+/** The waiting chip's ×: nothing waiting switches, neither zones nor A–D */
+function cancelWaiting(): void {
+  takePendingToggles();
+  if (zones.nextArrangementIndex !== zones.arrangementIndex) selectArrangement(zones.arrangementIndex);
 }
 
 /** The waiting toggles land, each one an undo step as if pressed now */
@@ -2138,6 +2144,9 @@ export {
   toggleZoneSolo,
   applyPendingToggles,
   hasPendingToggles,
+  cancelWaiting,
+  initWaitChip,
+  updateWaitChip,
   loopZone,
   landLoops,
   finishLoops,

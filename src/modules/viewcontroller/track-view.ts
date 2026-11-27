@@ -3237,4 +3237,4 @@ function beginTakeLoops(take: Take): () => { zoneId: string; before: Take; after
       .filter((c): c is { zoneId: string; before: Take; after: Take } => c !== null);
 }
 
-export { beginTakeLoops, initTrackView, isTrackView, setTrackView, followTrack, invalidate as invalidateTrackView, updateLoopChips, keepTake };
+export { landingAt, beginTakeLoops, initTrackView, isTrackView, setTrackView, followTrack, invalidate as invalidateTrackView, updateLoopChips, keepTake };

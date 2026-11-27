@@ -918,6 +918,92 @@ body.minimized #meterChip {
   display: none;
 }
 
+/* the waiting chip (wait-chip.ts): floats at the bottom centre (above the Tracks dock) only
+   while zone or A–D switches wait for their boundary, naming them; Now and × land or cancel
+   them. Looks like the toasts and menus. Not in the mini view (the blinking chips say it) */
+#waitChip:not([hidden]) {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: var(--z-menu);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 48px);
+  padding: 6px;
+  white-space: nowrap;
+  background-color: var(--bg-color-popup);
+  border: 1px solid var(--slate-edge);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 4px 14px var(--shadow-overlay);
+  font-size: var(--fs-md);
+}
+
+body.track-view:not(.minimized) #waitChip {
+  bottom: calc(var(--dock-h) + var(--track-gap) + 12px);
+}
+
+#waitChip > * {
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 28px;
+  margin: 0;
+}
+
+#waitChip > .wc-info {
+  min-width: 0;
+  padding: 0 8px 0 6px;
+  color: var(--text-base-color);
+}
+
+#waitChip .wc-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+#waitChip > .lightButton {
+  flex-shrink: 0;
+  min-width: 0;
+  padding: 0 12px;
+  border: 1px solid var(--slate-line);
+  border-radius: var(--radius);
+  background-color: var(--slate-raise);
+  color: var(--text-base-color);
+  box-shadow: none;
+}
+
+#waitChip > .lightButton:hover {
+  border-color: var(--slate-dim);
+}
+
+#waitChip .wc-when {
+  color: var(--slate-dim);
+}
+
+#waitChip .wc-led {
+  flex-shrink: 0;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background-color: var(--live);
+  box-shadow: 0 0 6px var(--live);
+  animation: wait-led 240ms steps(1) infinite;
+}
+
+@keyframes wait-led {
+  50% {
+    background-color: #3b4047;
+    box-shadow: inset 0 0 0 1px #4a5058;
+  }
+}
+
+body.minimized #waitChip {
+  display: none;
+}
+
 /* the beat light in the Click chip: flashes on every beat (the bar's first in live green) */
 .beat-led {
   width: 6px;
