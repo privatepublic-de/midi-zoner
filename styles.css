@@ -8071,13 +8071,13 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
   background: color-mix(in srgb, var(--zone-color) 36%, var(--slate-raise));
 }
 /* the Chords sheet: a panel over the cards, one size for every zone and setting (the largest
-   layout, a chords zone choosing the chords: pads and both More columns, 1180px, Which chords and
-   Licks stacked, the tallest; a few px to spare), so it never jumps */
+   layout, a chords zone choosing the chords: the pads stacked and both More columns, 1013 × 389;
+   a few px to spare), so it never jumps */
 #chordsSheet {
   inset: 60px auto auto 50%;
   transform: translateX(-50%);
-  width: min(1190px, calc(100vw - 48px));
-  height: min(400px, calc(100vh - 84px));
+  width: min(1020px, calc(100vw - 48px));
+  height: min(392px, calc(100vh - 84px));
   max-height: calc(100vh - 84px);
   outline: none;
 }
@@ -8096,16 +8096,24 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
   box-shadow: none;
   overflow: auto;
 }
+/* compact (Nov 27, the user's pick from mocks: big gaps under the pads and between the groups): the
+   pads stacked on the left, the More groups at their own width, the actions in the top row (as in
+   the dock), no footer */
 #chordsSheet .chords-block {
   display: grid;
   grid-template-columns: auto 1fr;
-  grid-template-rows: auto 1fr auto;
+  grid-template-rows: auto 1fr;
+  grid-template-areas: 'top top' 'pads more';
   min-height: 100%;
-  > .cb-top .cb-actions {
-    display: none;
+  > .cb-pads {
+    flex-direction: column;
+    gap: 10px;
   }
-  > .cb-top .cb-status {
-    margin-left: auto;
+  > .cb-more {
+    justify-content: start;
+  }
+  > .cb-foot {
+    display: none;
   }
 }
 /* the line's chords and bass zones: a chip each, the shown one picked in amber */
@@ -8156,16 +8164,25 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
     box-shadow: inset 0 0 0 1px var(--select);
   }
 }
-/* narrow windows (the wide sheet and its margins don't fit): More under the pads, 740px at most */
-@media (max-width: 1237px) {
+/* narrow windows (the wide sheet and its margins don't fit): More under the pads (side by side
+   again), 740px at most */
+@media (max-width: 1067px) {
   #chordsSheet {
     width: min(750px, calc(100vw - 48px));
     height: min(600px, calc(100vh - 84px));
   }
   #chordsSheet .chords-block {
     grid-template-columns: auto;
-    grid-template-rows: auto auto 1fr auto;
-    grid-template-areas: 'top' 'pads' 'more' 'foot';
+    grid-template-rows: auto auto 1fr;
+    grid-template-areas: 'top' 'pads' 'more';
+    > .cb-pads {
+      flex-direction: row;
+    }
+    /* the actions wrap to a second line */
+    > .cb-top {
+      flex-wrap: wrap;
+      row-gap: 8px;
+    }
     > .cb-more {
       border-left: none;
       border-top: 1px solid var(--darker-3);
