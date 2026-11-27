@@ -7808,7 +7808,18 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
   border-radius: 50%;
   background: var(--zone-color);
   box-shadow: 0 0 0 2px #0008, 0 0 10px var(--zone-color);
-  pointer-events: none;
+  cursor: grab;
+}
+/* a wider grip round the dot, so it can be taken also where it stands out over the pad's edge */
+.chords-block .cb-dot::before {
+  content: '';
+  position: absolute;
+  inset: -6px;
+  border-radius: 50%;
+}
+.chords-block .cb-pad.by-dot,
+.chords-block .cb-pad.by-dot .cb-dot {
+  cursor: grabbing;
 }
 .chords-block .cb-pad.dragging .cb-dot {
   width: 16px;

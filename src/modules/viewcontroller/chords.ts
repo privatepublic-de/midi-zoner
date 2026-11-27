@@ -1645,10 +1645,20 @@ function initBlockEvents(): void {
     pad.setPointerCapture(ev.pointerId);
     pad.classList.add('dragging');
     pad.closest('.cb-padbox')?.classList.add('drag');
+    // grabbed by the dot (also where it stands out over the pad's edge): it moves from where it is, no jump
+    let dx = 0;
+    let dy = 0;
+    const dot = (ev.target as HTMLElement).closest?.('.cb-dot') as HTMLElement | null;
+    if (dot) {
+      const d = dot.getBoundingClientRect();
+      dx = d.left + d.width / 2 - ev.clientX;
+      dy = d.top + d.height / 2 - ev.clientY;
+      pad.classList.add('by-dot');
+    }
     const at = (e: PointerEvent) => {
       const r = pad.getBoundingClientRect();
-      const x = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width));
-      const y = Math.max(0, Math.min(1, 1 - (e.clientY - r.top) / r.height));
+      const x = Math.max(0, Math.min(1, (e.clientX + dx - r.left) / r.width));
+      const y = Math.max(0, Math.min(1, 1 - (e.clientY + dy - r.top) / r.height));
       return { x: Math.round(x * 100) / 100, y: Math.round(y * 100) / 100 };
     };
     const move = (e: PointerEvent) => {
@@ -1664,7 +1674,7 @@ function initBlockEvents(): void {
       pad.removeEventListener('pointermove', move);
       pad.removeEventListener('pointerup', up);
       pad.removeEventListener('pointercancel', up);
-      pad.classList.remove('dragging');
+      pad.classList.remove('dragging', 'by-dot');
       pad.closest('.cb-padbox')?.classList.remove('drag');
       dragging = null;
       const p = at(e);
