@@ -2517,6 +2517,13 @@ input[type='range'] {
   background-color: var(--darker-3);
 }
 
+/* a keyboard your keys don't reach (muted, soloed out) is only a sketch on the card:
+   no dark strip behind it, no fill for the key range (the range markers still show on hover) */
+.zone:is(.keys-off, .disabled, .soloed-out) > .rangeholder,
+.zone:is(.keys-off, .disabled, .soloed-out) > .rangeholder .join {
+  background-color: transparent;
+}
+
 .rangeholder:hover .marker {
   display: block;
 }

@@ -1476,14 +1476,17 @@ function updateValuesForZone(index: number): void {
       zone.colorIndex
     );
     DOM.removeClass(zone.elements.actionElements!, 'selected');
-    DOM.switchClass(
-      zoneElement,
-      Zone.solocount > 0 && !zone.solo,
-      'soloed-out'
-    );
-    DOM.switchClass(zoneElement, !zone.enabled, 'disabled');
-    const zoneIsEnabled = zone.enabled && (!foldSoloedOut || Zone.solocount === 0 || zone.solo);
-    DOM.switchClass(zoneElement, !zoneIsEnabled, 'disabled');
+    // Mute and solo are for your keys: a zone they shut out that still plays by itself
+    // (sequence, held arp, loop, chords) looks as playing with its keyboard marked off
+    // ('keys-off'); only a zone that is then silent dims ('soloed-out') or folds ('disabled')
+    const soloedOut = Zone.solocount > 0 && !zone.solo;
+    const keysOff = !zone.enabled || soloedOut;
+    const silent = keysOff && !zone.playsByItself;
+    DOM.switchClass(zoneElement, keysOff && !silent, 'keys-off');
+    DOM.switchClass(zoneElement, silent && soloedOut, 'soloed-out');
+    DOM.switchClass(zoneElement, silent && (!zone.enabled || foldSoloedOut), 'disabled');
+    // the keyboard strip is drawn as outlines while your keys don't reach the zone
+    if (zone.keysDrawnOff !== keysOff) zone.requestRender();
     DOM.switchClass(zoneElement, zone.show_cc, 'show-cc');
     // cards: the folds under the takes rows show the panels (switching Seq or Arp moves nothing)
     DOM.switchClass(zoneElement, zone.show_seq_panel, 'fold-seq');

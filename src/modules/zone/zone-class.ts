@@ -1394,6 +1394,8 @@ export class Zone {
   static readonly PEDAL_TITLE = 'Hold the sustain pedal down on the synth (CC 64) until you press this again';
 
   private _renderQueued = false;
+  /** Whether the keyboard strip was last drawn as out of reach (outlines only) */
+  keysDrawnOff = false;
 
   /** renderNotes() on the next frame, once however many requests come in (MPE floods) */
   requestRender(): void {
@@ -1430,8 +1432,32 @@ export class Zone {
         chip.title = by ? `Held down by ${by}; press to keep it down yourself` : Zone.PEDAL_TITLE;
       }
 
-      // Draw faint outlines for all 128 keys as a background reference
-      ALL_NOTES_WHITE_FIRST.forEach((n) => {
+      // Draw faint keys for all 128 notes as a background reference; while your keys don't
+      // reach the zone (muted, soloed out) a sketch of a keyboard out of reach instead: hairline
+      // outlines of the black keys and a line before each C, no white keys
+      const keysOff = !this.audible;
+      this.keysDrawnOff = keysOff;
+      if (keysOff) {
+        const dpr = window.devicePixelRatio || 1;
+        // on whole device pixels, so the hairlines stay sharp
+        const px = (v: number): number => (Math.round(v * dpr) + 0.5) / dpr;
+        const top = NoteDisplay.top;
+        context.lineWidth = 1 / dpr;
+        context.strokeStyle = NoteDisplay.strokeKeyOff;
+        context.beginPath();
+        for (let i = 7; i < numberWhiteKeys; i += 7) {
+          context.moveTo(px(notewidth * i), top);
+          context.lineTo(px(notewidth * i), top + NoteDisplay.height);
+        }
+        ALL_NOTES_WHITE_FIRST.forEach((n) => {
+          if (!Note.isBlackKey(n)) return;
+          const x = notewidth * Note.nearestWhiteKeyIndex(n) + blackkeyoffset;
+          // sides and bottom; its top edge is the strip's
+          context.rect(px(x), top - 1, px(x + blackkeywidth) - px(x), px(top + NoteDisplay.heightBlack) - top + 1);
+        });
+        context.stroke();
+      }
+      if (!keysOff) ALL_NOTES_WHITE_FIRST.forEach((n) => {
         const isBlack = Note.isBlackKey(n);
         const wkIndex = Note.nearestWhiteKeyIndex(n);
         context.fillStyle = isBlack
@@ -1458,8 +1484,8 @@ export class Zone {
         context.fill();
       });
 
-      // Octave number labels at the bottom of each C note
-      if (this.enabled) {
+      // Octave number labels at the bottom of each C note (not on a keyboard out of reach)
+      if (!keysOff) {
         context.save();
         context.font = '6px sans-serif';
         context.textBaseline = 'bottom';
@@ -2580,6 +2606,20 @@ export class Zone {
   /** Whether what the zone plays by itself is heard: not muted, not silenced by a solo */
   get audible(): boolean {
     return this.enabled && (Zone.solocount === 0 || this.solo);
+  }
+
+  /**
+   * Whether the zone sounds without your keys: its sequence, a held arp, its loop, or its
+   * chords / bass / drums. Mute and solo don't stop these, so a muted zone that plays by
+   * itself is shown as playing, only its keyboard marked as off
+   */
+  get playsByItself(): boolean {
+    if (this.chords) return this.chordsOn;
+    return (
+      this.sequence.active ||
+      (this.arp_enabled && this.arp_hold && this.arp_holdlist.length > 0) ||
+      (!!this.loop && this.loopOn)
+    );
   }
 
   /** The looper's position: ticks since the section began (-1 while stopped: a press waits for bar 1) */
