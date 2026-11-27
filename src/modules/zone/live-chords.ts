@@ -306,8 +306,11 @@ export class LiveChords {
     // with pushes the chord is decided an 8th before its beat (it comes in there)
     // (and when a syncopated bass anticipates the next chord)
     const lead = followers.some((f) => (f.part !== 'drums' && styleOf(f.o) === 2) || (f.part === 'bass' && (f.o.syncopation ?? 0) >= 0.3)) ? PPQ / 2 : 0;
-    const target = pos + lead;
     const bar = barTicks(meter);
+    let target = pos + lead;
+    // a beat nobody decided ahead (bar 1 after Start or an arrangement switch: there was no tick
+    // an 8th before it) is decided on it, so with a key heard before the followers come in on the 1
+    if (lead && this.key && !this.ending && !this.finished && !this.log.has(pos) && barSegments(Math.floor(pos / bar), meter).some((s) => s.t === pos)) target = pos;
     const segs = barSegments(Math.floor(target / bar), meter);
     const seg = segs.find((s) => s.t === target);
     // up to the cadence the chords go on as before (no bar left empty)
