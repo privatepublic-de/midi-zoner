@@ -134,35 +134,40 @@
 .zone[data-colorindex='0'],
 #ccEditor[data-colorindex='0'],
 #chordsSheet[data-colorindex='0'],
-.chs-zchip[data-colorindex='0'] {
+.chs-zchip[data-colorindex='0'],
+.cb-zsq[data-colorindex='0'] {
   --zone-color: var(--zone-0);
   --zone-surface: var(--zone-surface-0);
 }
 .zone[data-colorindex='1'],
 #ccEditor[data-colorindex='1'],
 #chordsSheet[data-colorindex='1'],
-.chs-zchip[data-colorindex='1'] {
+.chs-zchip[data-colorindex='1'],
+.cb-zsq[data-colorindex='1'] {
   --zone-color: var(--zone-1);
   --zone-surface: var(--zone-surface-1);
 }
 .zone[data-colorindex='2'],
 #ccEditor[data-colorindex='2'],
 #chordsSheet[data-colorindex='2'],
-.chs-zchip[data-colorindex='2'] {
+.chs-zchip[data-colorindex='2'],
+.cb-zsq[data-colorindex='2'] {
   --zone-color: var(--zone-2);
   --zone-surface: var(--zone-surface-2);
 }
 .zone[data-colorindex='3'],
 #ccEditor[data-colorindex='3'],
 #chordsSheet[data-colorindex='3'],
-.chs-zchip[data-colorindex='3'] {
+.chs-zchip[data-colorindex='3'],
+.cb-zsq[data-colorindex='3'] {
   --zone-color: var(--zone-3);
   --zone-surface: var(--zone-surface-3);
 }
 .zone[data-colorindex='4'],
 #ccEditor[data-colorindex='4'],
 #chordsSheet[data-colorindex='4'],
-.chs-zchip[data-colorindex='4'] {
+.chs-zchip[data-colorindex='4'],
+.cb-zsq[data-colorindex='4'] {
   --zone-color: var(--zone-4);
   --zone-surface: var(--zone-surface-4);
 }
@@ -7922,6 +7927,18 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
 .chords-block .cb-sl .cb-note {
   grid-column: 2 / -1;
   color: var(--slate-dim);
+}
+/* the zone it follows, marked as a zone by its colour (as the sheet's zone chips) */
+.chords-block .cb-zsq {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin: 0 5px 0 2px;
+  border-radius: 2px;
+  background-color: var(--zone-color);
+}
+.chords-block .cb-swing-amt {
+  color: var(--text-base-color);
 }
 /* a drums zone's kit (drum-kit-view.ts): the Kit dropdown in its heading, a row per sound */
 .chords-block .cb-kit-head {

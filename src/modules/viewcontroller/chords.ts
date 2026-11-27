@@ -1158,6 +1158,16 @@ function drawBlock(zone: Zone, el: HTMLElement): void {
   el.querySelectorAll<HTMLElement>('.cb-wait a').forEach((a) => a.classList.toggle('on', Number(a.dataset.wait) === s.wait));
   const sw = el.querySelector<HTMLInputElement>('input[data-swing]');
   if (sw) setSlider(sw, zone.swingAmount);
+  // a drums zone swinging with the line's chords zone: that zone's colour and how much it swings
+  const amt = el.querySelector<HTMLElement>('.cb-swing-amt');
+  if (amt) {
+    const from = fellowsOf(zone).find((f) => f.chords!.part === 'chords');
+    const a = swingOf(zone);
+    const text = a < 0.005 ? 'straight' : `${Math.round(a * 100)} %`;
+    if (amt.textContent !== text) amt.textContent = text;
+    const sq = el.querySelector<HTMLElement>('.cb-zsq');
+    if (sq) sq.dataset.colorindex = from?.elements?.zoneElement?.dataset.colorindex ?? '0';
+  }
   el.querySelectorAll<HTMLInputElement>('.cb-more input[type=range][data-k]').forEach((inp) => {
     setSlider(inp, s[inp.dataset.k as keyof ChordSettings] as number);
   });
@@ -1258,7 +1268,7 @@ function blockHTML(zone: Zone): string {
   // the drums swing with the line's chords zone (they can't drift apart)
   const swingFrom = drums && line ? followersOf(line).find((f) => f.chords!.part === 'chords') : undefined;
   const swingRow = swingFrom
-    ? `<div class="cb-sl" title="The drums swing as ${escapeHTML(zoneNumberName(swingFrom))} does: set its Swing there"><span class="label">Swing</span><span class="cb-note">as ${escapeHTML(zoneNumberName(swingFrom))}</span></div>`
+    ? `<div class="cb-sl" title="The drums swing as ${escapeHTML(zoneNumberName(swingFrom))} does: set its Swing there"><span class="label">Swing</span><span class="cb-note">from <span class="cb-zsq"></span>${escapeHTML(zoneNumberName(swingFrom))} · <span class="cb-swing-amt"></span></span></div>`
     : `<label class="cb-sl" title="The zone's Swing (the same as in its settings): each beat's second half later; about 67 % is a triplet swing"><span class="label">Swing</span><small>Straight</small>
       <input type="range" data-swing min="0" max="1" step="0.01" tabindex="-1"><small>Swung</small></label>`;
   // Blues 7ths and Jazz subs: two switches in one row (both on: a jazz blues)
