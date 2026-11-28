@@ -7802,7 +7802,7 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
     }
   }
 }
-/* When you rest: with the line's actions, after Clear */
+/* In rests: with the line's actions, after Clear */
 .chords-block .cb-wait-row {
   display: flex;
   align-items: center;
@@ -8225,6 +8225,63 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
   > .cb-foot {
     display: none;
   }
+  /* Finish / Open end are in the header, next to Stop (.chs-ends) */
+  > .cb-top .cb-ends {
+    display: none;
+  }
+  /* nothing in the top row moves at Start / Stop or when a setting changes (Nov 28, the user's ask):
+     the status is in the header (.chs-status), the actions follow Rhythm / Beat, Reset and Back to
+     best keep their place while hidden, nothing squeezes */
+  > .cb-top > * {
+    flex-shrink: 0;
+  }
+  > .cb-top .cb-status {
+    display: none;
+  }
+  > .cb-top .cb-actions {
+    margin-left: 0;
+    padding-left: 14px;
+  }
+  > .cb-top :is(.cb-reset, .cb-best)[hidden] {
+    display: inline;
+    visibility: hidden;
+  }
+}
+/* the shown zone's status: a fixed slot before undo, its dot always in one place, cut short with … */
+#chordsSheet .es-bar .chs-status {
+  flex: 0 1 190px;
+  min-width: 0;
+  margin-right: 10px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-base-color);
+  .cb-dot-state {
+    display: inline-block;
+    width: 7px;
+    height: 7px;
+    margin-right: 6px;
+    vertical-align: 1px;
+    border-radius: 50%;
+    background: var(--slate-line);
+    &.live {
+      background: var(--live);
+      box-shadow: 0 0 6px var(--live);
+    }
+    &.loop {
+      background: var(--zone-color);
+    }
+  }
+}
+#chordsSheet .chs-ends {
+  display: flex;
+  gap: 6px;
+  margin-left: 6px;
+}
+/* beats the header's button rule (display: inline-flex) */
+#chordsSheet .es-bar .chs-ends .cb-finish[hidden] {
+  display: none;
 }
 /* the line's chords and bass zones: a chip each, the shown one picked in amber */
 .chs-zones {
@@ -8281,6 +8338,9 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
     width: min(750px, calc(100vw - 48px));
     height: min(600px, calc(100vh - 84px));
   }
+  #chordsSheet .es-bar :is(.chs-ends, .chs-status) {
+    display: none;
+  }
   #chordsSheet .chords-block {
     grid-template-columns: auto;
     grid-template-rows: auto auto 1fr;
@@ -8288,10 +8348,18 @@ body:not(.track-view):not(.minimized) .zone.chords-zone > .chords-sum {
     > .cb-pads {
       flex-direction: row;
     }
-    /* the actions wrap to a second line */
+    /* the actions wrap to a second line, Finish / Open end and the status with them (the header
+       has no room for them here) */
     > .cb-top {
       flex-wrap: wrap;
       row-gap: 8px;
+    }
+    > .cb-top .cb-ends {
+      display: flex;
+    }
+    > .cb-top .cb-status {
+      display: flex;
+      margin-left: auto;
     }
     > .cb-more {
       border-left: none;

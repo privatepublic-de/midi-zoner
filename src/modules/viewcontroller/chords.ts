@@ -784,9 +784,17 @@ function zoneNumberName(z: Zone): string {
 /** The status line, written only when it changed */
 function showStatus(zone: Zone): void {
   for (const b of blocksOf(zone)) if (b) showEnds(b, lineZoneOf(zone));
+  // the sheet has them in its header, next to Stop (the top row has no room for them)
+  const sheetEnds = sheet && isChordsSheetOpen() && sheetZoneId === zone.id ? sheet.querySelector<HTMLElement>('.chs-ends') : null;
+  if (sheetEnds) {
+    if (!sheetEnds.childElementCount) sheetEnds.innerHTML = endsHtml('es-button');
+    showEnds(sheetEnds, lineZoneOf(zone));
+  }
   // the block's status (sheet, dock) and, on the card, a plate at the bottom right of the mini lane
   const lane = zone.elements?.zoneElement?.querySelector<HTMLElement>('.mini-lane .lane-status') ?? null;
-  const els = [...blocksOf(zone).map((b) => b?.querySelector<HTMLElement>('.cb-status') ?? null), lane].filter((e): e is HTMLElement => !!e);
+  // the sheet's in its header (its top row's is hidden)
+  const sheetStatus = sheet && isChordsSheetOpen() && sheetZoneId === zone.id ? sheet.querySelector<HTMLElement>('.chs-status') : null;
+  const els = [...blocksOf(zone).map((b) => b?.querySelector<HTMLElement>('.cb-status') ?? null), lane, sheetStatus].filter((e): e is HTMLElement => !!e);
   if (!els.length) return;
   const st = statusOf(zone);
   const key = `${st.dot}|${st.tag}|${st.main}|${st.more.join('|')}`;
@@ -1245,7 +1253,7 @@ function blockHTML(zone: Zone): string {
   const drums = part === 'drums';
   // a bass zone on a line a chords zone follows: the chords zone chooses the chords (drums never do)
   const leads = !drums && (leaderOf(zone) === zone || !line);
-  // When you rest is the line's: decided by the zone choosing the chords, or by the drums alone on it
+  // In rests is the line's: decided by the zone choosing the chords, or by the drums alone on it
   const decidesWait = leads || (drums && !!line && !leaderOf(zone));
   const sliders = MORE[part].filter((m) => leads || (m.k !== 'harmony' && m.k !== 'changes'));
   // a chords zone following another one's choice: Classic ↔ Modal is that zone's
@@ -1282,10 +1290,10 @@ function blockHTML(zone: Zone): string {
       <div class="cb-segs cb-strum">${STRUMS.map((name, i) => `<a data-strum="${i}">${escapeHTML(name)}</a>`).join('')}</div></div>`;
   const sustainRow = `<div class="cb-sl" title="The sustain pedal (CC 64), worked as a keyboard player in a band does. Chord: down just after a chord comes in, up right before the next. Beats: lifted and pressed again on every beat. Accents: down on the loudest hits, which ring, up on the softer ones. Strong beats: rings over the bar's 1 and its middle (1 and 3 in 4/4), lifted on the other beats. For devices that answer the sustain pedal"><span class="label">Sustain</span>
       <div class="cb-segs cb-sustain">${SUSTAINS.map((name, i) => `<a data-sustain="${i}">${escapeHTML(name)}</a>`).join('')}</div></div>`;
-  // When you rest: the zone choosing the chords decides for the whole line (LiveChords waits once per line),
+  // In rests: the zone choosing the chords decides for the whole line (LiveChords waits once per line),
   // so it sits with the line's actions (Clear, Finish), not among the zone's own settings
   const waitRow = decidesWait
-    ? `<div class="cb-wait-row" title="When the zone you play rests for two bars or plays one note over and over: Wait = the chords, bass and drums go on with their last chords, looser and thinner, until you play again; Play on = they keep playing as before. For every chords, bass and drums zone following the same zone"><span class="label">When you rest</span>
+    ? `<div class="cb-wait-row" title="When the zone you play rests for two bars or plays one note over and over: Wait = the chords, bass and drums go on with their last chords, looser and thinner, until you play again; Play on = they keep playing as before. For every chords, bass and drums zone following the same zone"><span class="label">In rests</span>
       <div class="cb-segs cb-wait"><a data-wait="1">Wait</a><a data-wait="0">Play on</a></div></div>`
     : '';
   // More in two groups (Nov 23, the user's pick from mocks): how it plays (how a chord is struck, the
@@ -1314,7 +1322,7 @@ function blockHTML(zone: Zone): string {
         ${line ? '<a class="cb-text cb-startover" title="Clear the key and chords heard and listen anew, for every chords, bass and drums zone following the same zone; chord loops playing there are switched off (kept)">Clear</a>' : ''}
         ${waitRow}
         ${line ? `<span class="cb-ends">${endsHtml('lightButton')}</span>` : ''}
-        ${leads ? '<a class="cb-text cb-best" title="Back to the chords that fit best" hidden>Back to best</a><a class="lightButton cb-another" title="Other chords that also fit">Other chords</a>' : ''}
+        ${leads ? '<a class="lightButton cb-another" title="Other chords that also fit">Other chords</a><a class="cb-text cb-best" title="Back to the chords that fit best" hidden>Back to best</a>' : ''}
       </span>`;
   // one row on top (the actions too in the dock, which is low), the pads beside More, the actions
   // in a footer in the sheet
@@ -1364,7 +1372,7 @@ function setSettings(zone: Zone, change: Partial<ChordSettings>, label = 'Chords
   }
   // the bass's pedal decides whether the chords leave out their roots: their loops are played anew too
   const chordsToo = line && 'pedal' in change && change.pedal !== zone.chordSet.pedal ? followersOf(line).filter((z) => z !== zone && z.chords!.part === 'chords' && planOf(z)) : [];
-  // When you rest is live only: loops made of chords stay as they are
+  // In rests is live only: loops made of chords stay as they are
   const liveOnly = Object.keys(change).every((k) => k === 'wait' || k === 'licks');
   const redo: [Zone, ChordPlan | null][] = liveOnly ? [] : [[zone, plan], ...chordsToo.map((z): [Zone, ChordPlan | null] => [z, planOf(z)])];
   hooks.commit([index, ...chordsToo.map((z) => zs.indexOf(z))], label, () => {
@@ -1607,6 +1615,13 @@ function initSheet(): void {
   if (!sheet) return;
   initSheetHeader(sheet, closeChordsSheet);
   sheet.addEventListener('click', (ev) => {
+    const fin = (ev.target as HTMLElement).closest<HTMLElement>('.chs-ends .cb-finish');
+    if (fin) {
+      const zone = sheetZone();
+      const line = zone ? lineZoneOf(zone) : null;
+      if (line) finishLine(line, fin.dataset.end as 'closed' | 'open' | 'on');
+      return;
+    }
     const chip = (ev.target as HTMLElement).closest<HTMLElement>('.chs-zchip');
     if (!chip || chip.dataset.zoneId === sheetZoneId) return;
     const zone = hooks.zones().find((z) => z.id === chip.dataset.zoneId && z.chords);
@@ -1776,7 +1791,7 @@ function initBlockEvents(): void {
     const wt = t.closest<HTMLElement>('.cb-wait a');
     if (wt) {
       const i = Number(wt.dataset.wait);
-      if (i !== zone.chordSet.wait) setSettings(zone, { wait: i }, `${PART_NAME[zone.chords.part]}: ${i ? 'Wait' : 'Play on'} when you rest`);
+      if (i !== zone.chordSet.wait) setSettings(zone, { wait: i }, `${PART_NAME[zone.chords.part]}: ${i ? 'Wait' : 'Play on'} in rests`);
       return;
     }
     const su = t.closest<HTMLElement>('.cb-sustain a');
