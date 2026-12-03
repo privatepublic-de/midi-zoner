@@ -41,7 +41,7 @@ export function createZoneActions(
     },
     // ⋯ menu: this zone plays chords (or a bass line) to another zone's line
     zone_chords_play: () => {
-      playChords(zone, actionParam1 === 'bass' ? 'bass' : 'chords');
+      playChords(zone, actionParam1 === 'bass' ? 'bass' : actionParam1 === 'drums' ? 'drums' : 'chords');
       // the other chords zones' Follows lists change too
       updateValuesForAllZones();
     },

@@ -1,9 +1,9 @@
 /**
  * Zone toggles (M, S, Seq, Arp, the loop's switch) that wait for the next bar, beat or 16th while
- * the clock runs (Setup → Switching → Zone switches), so they land in time. The topbar's Quantize chip
- * decides whether they wait; Shift does the opposite of the chip. A waiting chip
- * blinks between its look now and the one it will have; clicking it again cancels.
- * Key switches and Mackie buttons wait like a plain click.
+ * the clock runs (Setup → Switching → Zone switches), so they land in time; with "at once" they
+ * don't, and Shift does the other. A waiting chip blinks between its look now and the one it
+ * will have; clicking it again cancels. Key switches and Mackie buttons wait like a plain
+ * click. The transport's waiting chip (wait-chip.ts) counts them, Now / × land or cancel all.
  */
 import { ZoneType } from './types';
 
@@ -30,7 +30,7 @@ const TAG: Record<string, (zone: ZoneType) => string> = {
 
 const BLINK_MS = 120;
 
-/** Where waiting toggles land: 2 bar, 8 beat, 14 16th (zones.toggleQuantIndex) */
+/** Where waiting toggles land: 2 bar, 8 beat, 14 16th (zones.toggleQuantIndex; "at once" = 0: ⇧ waits for the bar) */
 let boundary = 2;
 
 /** Waiting toggles in the order they were asked for */
@@ -62,7 +62,7 @@ function pendingOf(zone: ZoneType): { action: string; tag: string }[] {
 }
 
 function setToggleBoundary(quant: number): void {
-  boundary = quant;
+  boundary = quant || 2;
 }
 
 function toggleBoundary(): number {
@@ -71,6 +71,11 @@ function toggleBoundary(): number {
 
 function hasPendingToggles(): boolean {
   return pending.length > 0;
+}
+
+/** The waiting toggles in order, each with its tag (e.g. "Seq on") */
+function pendingList(): { zone: ZoneType; action: string; tag: string }[] {
+  return pending.map((p) => ({ ...p, tag: TAG[p.action](p.zone) }));
 }
 
 /** Hands out the waiting toggles and forgets them */
@@ -119,6 +124,7 @@ export {
   requestToggle,
   isPending,
   pendingOf,
+  pendingList,
   setToggleBoundary,
   toggleBoundary,
   hasPendingToggles,

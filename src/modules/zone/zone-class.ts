@@ -32,8 +32,9 @@ import {
 } from './interfaces';
 import { NoteDisplay } from './note-display';
 import { NoteHistory, timeline, nowTick } from '../timeline';
-import { ChordRole, ChordSettings, ChordPlan, DEFAULT_CHORD_SETTINGS, chordSettingsFrom, chordPlanFrom } from './chord-settings';
+import { ChordRole, ChordSettings, ChordPlan, DEFAULT_CHORD_SETTINGS, chordSettingsFrom, rhythmFor, chordPlanFrom } from './chord-settings';
 import { DIV_TICKS, DivTick, PPQ, swingOffsetMs } from './seq-layer';
+import { DrumKit, GM_KIT, copyKit, kitJSON, kitFrom } from './drum-kit';
 import {
   ParamLocks,
   controllerAddress,
@@ -129,7 +130,16 @@ export class Zone {
   mod = true;
   sustain = true;
   _sustain_on = false;
-  sustain_state = false;
+  private _sustainState = false;
+  /** Keys let go of while the pedal is down: still sounding, outlined on the keyboard until it lifts */
+  pedalRinging = new Set<number>();
+  get sustain_state(): boolean {
+    return this._sustainState;
+  }
+  set sustain_state(v: boolean) {
+    this._sustainState = v;
+    if (!v) this.pedalRinging.clear();
+  }
   cc = false;
   cc_controllers: CCController[] = [
     {
@@ -162,6 +172,19 @@ export class Zone {
   /** cards: the Thru, Velocity, Program panel is open */
   show_thru_panel = false;
   devicePreset: { id: string; name: string } | null = null;
+  /** A drums zone's kit (zone-global): the note and channel of each sound, and the kit file it came from */
+  drumKit: DrumKit = copyKit(GM_KIT);
+  drumMap: { id: string; name: string } | null = null;
+  /** Armed by a kit row's Learn: the next note played on any input sets that sound's note */
+  midiLearnDrumSound: number | null = null;
+  /** drum hits sounding: sound → the note and channel they went out on (a kit edited meanwhile hangs nothing) */
+  private drumSounding = new Map<number, { note: number; ch: number }>();
+  /** Each sound's last hit (performance.now(), velocity): the lane's names light up with it */
+  drumLights = [0, 0, 0, 0, 0, 0].map(() => ({ at: -Infinity, v: 0 }));
+  /** Whether this drums zone's kit is on screen (set by the view): only then keys pass to the drum machine */
+  static kitOnScreen: (zone: Zone) => boolean = () => false;
+  /** A drums zone struck a sound (set by the view: its kit rows light up) */
+  static drumHit: (zone: Zone) => void = () => {};
   /** The controller page shown (pages: PAGE entries in cc_controllers) */
   ccPage = 0;
   selectedCCIndex = 0;
@@ -358,6 +381,7 @@ export class Zone {
       devicePreset: this.devicePreset,
       cc_page: this.ccPage,
       ...(this.chords ? { chords: this.chords } : {}),
+      ...(this.chords?.part === 'drums' ? { drum_kit: kitJSON(this.drumKit), drum_map: this.drumMap } : {}),
       ...(this.playTake ? { play_take: this.playTake } : {}),
       arrangements: this.arrangements
     };
@@ -463,6 +487,8 @@ export class Zone {
     this.loopMpe = data.loop_mpe !== false;
     this.chordsOn = data.chords_on !== false;
     this.chordSet = chordSettingsFrom(data.chord_set);
+    // a bass keeps only the rhythms it plays (the others were Line already)
+    if (this.chords) this.chordSet.rhythm = rhythmFor(this.chords.part, this.chordSet.rhythm);
     this.chordPlan = this.loop ? chordPlanFrom(data.chord_plan) : null;
 
     const seq = new Sequence(this);
@@ -474,6 +500,7 @@ export class Zone {
     seq._length = (sd as any).length ?? 16;
     seq.isDrumSequence = (sd as any).isDrumSequence ?? false;
     seq.drumLanes = (sd as any).drumLanes ?? 4;
+    seq.chordHints = (sd as any).hints === true;
     // a chords zone's sequencer stays off (its switch comes back with the role's end)
     seq.active = !this.chords && ((sd as any).active ?? false);
     // map() keeps the holes of the sparse lane array
@@ -704,8 +731,11 @@ export class Zone {
       }
     }
     this.midi.send(msg, portId, timestamp);
-    // a playing take's notes count as played (chords zones hear them from inputHistory)
-    if (noteOn) this.noteHistory.noteOn(msg[1], msg[2], live || this.takeLive, this.takeLive);
+    // a playing take's notes count as played (chords zones hear them from inputHistory);
+    // a drums zone's history is by sound (playDrum()), the lane's rows
+    if (this.chords?.part === 'drums') {
+      // nothing
+    } else if (noteOn) this.noteHistory.noteOn(msg[1], msg[2], live || this.takeLive, this.takeLive);
     else if (status === MIDI.MESSAGE.NOTE_ON || status === MIDI.MESSAGE.NOTE_OFF) this.noteHistory.noteOff(msg[1]);
     if (!noteOn || this.ledTimer !== null) return;
     const body = document.body.classList;
@@ -791,6 +821,19 @@ export class Zone {
     timestamp?: number,
     loopChannel = -1
   ): string | void {
+    // a drums zone passes keys only while its kit is on screen (to find which note plays which
+    // sound; else the line played for another zone would reach the drum machine; note-offs always,
+    // so nothing hangs when the kit closes), CCs, but not bend or aftertouch: drum machines have no
+    // use for them, some map them to pitch or filter
+    if (
+      !fromSequencer &&
+      this.chords?.part === 'drums' &&
+      (message === MIDI.MESSAGE.PITCH_BEND ||
+        message === MIDI.MESSAGE.CHANNEL_PRESSURE ||
+        message === MIDI.MESSAGE.NOTE_PRESSURE ||
+        (message === MIDI.MESSAGE.NOTE_ON && data[2] > 0 && !Zone.kitOnScreen(this)))
+    )
+      return;
     // MPE: the input channel of a message from the keyboard (-1: not MPE)
     const mpeCh = this.mpe !== MpeMode.OFF && !fromSequencer ? data[0] & 0x0f : -1;
     const mpeMember = mpeCh >= 0 && mpeCh !== this.mpeMaster;
@@ -807,7 +850,7 @@ export class Zone {
     }
     // What is played into the zone, also while it's muted or silenced by a solo: chords zones
     // following it hear it (they play to the line, not to what this zone sends)
-    if (!fromSequencer && loopChannel < 0 && (message === MIDI.MESSAGE.NOTE_ON || message === MIDI.MESSAGE.NOTE_OFF)) {
+    if (!fromSequencer && loopChannel < 0 && this.chords?.part !== 'drums' && (message === MIDI.MESSAGE.NOTE_ON || message === MIDI.MESSAGE.NOTE_OFF)) {
       this.recordInput(message === MIDI.MESSAGE.NOTE_ON && data[2] > 0, data[1], data[2]);
     }
     // Pass note-off through for actively sounding keyboard notes even when zone is disabled,
@@ -865,7 +908,9 @@ export class Zone {
               requestAnimationFrame(this._renderNotesBound);
               return;
             }
-            key = key + (isArpActive || fromSequencer ? 0 : this.octave * 12);
+            // a chords zone's Oct moves its chords too (chordsShift); a note-off finds the pitch
+            // its note-on went out at (activeNoteSlots), so changing Oct leaves nothing hanging
+            key = key + (isArpActive ? 0 : fromSequencer ? (this.takeLive ? 0 : this.chordsShift) : this.octave * 12);
             if (key >= 0 && key <= 127) {
               if (this.fixedvel && message === MIDI.MESSAGE.NOTE_ON && velo > 0) {
                 velo = this.fixedvel_value || 127;
@@ -958,6 +1003,7 @@ export class Zone {
                 if (srcNote) {
                   sourceActiveNotes[srcKey] = null;
                   this.removeNote(srcNote);
+                  if (!fromSequencer && this.sustain_state) this.pedalRinging.add(srcNote.number);
                   // Decided by whether the note-on went out, not by the current
                   // transport state: a key held across Start would otherwise stick
                   const sentOn = this.passedThrough.get(srcNote);
@@ -987,7 +1033,9 @@ export class Zone {
           if (played) return played;
           if (data[1] == 0x40 && !this.sustain) return;
           if (data[1] == 0x01 && !this.mod) return;
-          if (data[1] == 0x40) {
+          // your pedal: the state follows what the mix sends (emitGesture), so a loop
+          // holding it down keeps it down when you lift yours
+          if (data[1] == 0x40 && !fromMidiInput) {
             this.sustain_state = data[2] > 0;
             requestAnimationFrame(this._renderNotesBound);
           }
@@ -1343,7 +1391,11 @@ export class Zone {
     }
   }
 
+  static readonly PEDAL_TITLE = 'Hold the sustain pedal down on the synth (CC 64) until you press this again';
+
   private _renderQueued = false;
+  /** Whether the keyboard strip was last drawn as out of reach (outlines only) */
+  keysDrawnOff = false;
 
   /** renderNotes() on the next frame, once however many requests come in (MPE floods) */
   requestRender(): void {
@@ -1371,13 +1423,41 @@ export class Zone {
 
       context.clearRect(0, 0, cwidth, rect.height);
 
-      if (this.sustain_state) {
-        context.fillStyle = NoteDisplay.fillSustain;
-        context.fillRect(0, rect.height - 2, cwidth, 2);
+      // the Pedal chip outlined while your pedal, the loop or the chords hold it down
+      // (filled, as a switch, only while its own press holds it)
+      const chip = this._$('.action.sustain_on') as HTMLElement | null;
+      if (chip) {
+        const by = this.sustain_state && !this._sustain_on ? this.gestureMix.pedalBy() : '';
+        chip.classList.toggle('held', !!by);
+        chip.title = by ? `Held down by ${by}; press to keep it down yourself` : Zone.PEDAL_TITLE;
       }
 
-      // Draw faint outlines for all 128 keys as a background reference
-      ALL_NOTES_WHITE_FIRST.forEach((n) => {
+      // Draw faint keys for all 128 notes as a background reference; while your keys don't
+      // reach the zone (muted, soloed out) a sketch of a keyboard out of reach instead: hairline
+      // outlines of the black keys and a line before each C, no white keys
+      const keysOff = !this.audible;
+      this.keysDrawnOff = keysOff;
+      if (keysOff) {
+        const dpr = window.devicePixelRatio || 1;
+        // on whole device pixels, so the hairlines stay sharp
+        const px = (v: number): number => (Math.round(v * dpr) + 0.5) / dpr;
+        const top = NoteDisplay.top;
+        context.lineWidth = 1 / dpr;
+        context.strokeStyle = NoteDisplay.strokeKeyOff;
+        context.beginPath();
+        for (let i = 7; i < numberWhiteKeys; i += 7) {
+          context.moveTo(px(notewidth * i), top);
+          context.lineTo(px(notewidth * i), top + NoteDisplay.height);
+        }
+        ALL_NOTES_WHITE_FIRST.forEach((n) => {
+          if (!Note.isBlackKey(n)) return;
+          const x = notewidth * Note.nearestWhiteKeyIndex(n) + blackkeyoffset;
+          // sides and bottom; its top edge is the strip's
+          context.rect(px(x), top - 1, px(x + blackkeywidth) - px(x), px(top + NoteDisplay.heightBlack) - top + 1);
+        });
+        context.stroke();
+      }
+      if (!keysOff) ALL_NOTES_WHITE_FIRST.forEach((n) => {
         const isBlack = Note.isBlackKey(n);
         const wkIndex = Note.nearestWhiteKeyIndex(n);
         context.fillStyle = isBlack
@@ -1404,8 +1484,8 @@ export class Zone {
         context.fill();
       });
 
-      // Octave number labels at the bottom of each C note
-      if (this.enabled) {
+      // Octave number labels at the bottom of each C note (not on a keyboard out of reach)
+      if (!keysOff) {
         context.save();
         context.font = '6px sans-serif';
         context.textBaseline = 'bottom';
@@ -1491,6 +1571,25 @@ export class Zone {
           .filter((n) => n.fromInput)
           .map((n) => n.number);
         drawNoteList(seqNumbers, NoteDisplay.fillSeq, NoteDisplay.fillSeqBlack);
+        // keys let go of under the pedal, still sounding: outlined (a dim fill would read
+        // as a sequencer or loop note)
+        const ringing = [...this.pedalRinging].filter((n) => !liveNumbers.includes(n));
+        if (ringing.length) {
+          context.save();
+          context.strokeStyle = NoteDisplay.strokeRinging;
+          context.lineWidth = 1;
+          ringing.forEach((n) => {
+            const isBlack = Note.isBlackKey(n);
+            const wk = Note.nearestWhiteKeyIndex(n);
+            const x = isBlack ? notewidth * wk + blackkeyoffset : whitekeyoffset + notewidth * wk;
+            const w = isBlack ? blackkeywidth : whitekeywidth;
+            const h = isBlack ? NoteDisplay.heightBlack : NoteDisplay.height;
+            context.beginPath();
+            context.roundRect(x + 0.5, NoteDisplay.top + 0.5, w - 1, h - 1, isBlack ? [0, 0, 1, 1] : [0, 0, 2, 2]);
+            context.stroke();
+          });
+          context.restore();
+        }
         const liveFill = this.mpe !== MpeMode.OFF ? NoteDisplay.fillMpeKey : NoteDisplay.fill;
         drawNoteList(liveNumbers, liveFill, this.mpe !== MpeMode.OFF ? NoteDisplay.fillMpeKey : NoteDisplay.fillBlack);
       }
@@ -2228,7 +2327,8 @@ export class Zone {
    * an MPE key (`mpeCh`, its member channel) brings its expression along
    */
   private recordTakeNote(pitch: number, velo: number, mpeCh = -1): void {
-    if (!timeline.running) return;
+    // a drums zone keeps no takes: keys only pass to check the kit
+    if (!timeline.running || this.chords?.part === 'drums') return;
     const now = nowTick();
     const owners = [this.looper.noteOn(now - timeline.sectionStart, pitch, velo), takeStore.noteOn(this.id, now, pitch, velo)];
     if (mpeCh < 0) return;
@@ -2325,7 +2425,7 @@ export class Zone {
 
   /** A key released: its note ends in the take and in the looper's input */
   private recordNoteOff(pitch: number): void {
-    if (!timeline.running) return;
+    if (!timeline.running || this.chords?.part === 'drums') return;
     const now = nowTick();
     this.looper.noteOff(now - timeline.sectionStart, pitch);
     takeStore.noteOff(this.id, now, pitch);
@@ -2495,9 +2595,31 @@ export class Zone {
     return takeStore.has(this.id);
   }
 
+  /**
+   * Semitones a chords zone's chords and chord loop are moved by on the way out: its Oct, for a
+   * device that sounds an octave off. The chords are chosen and voiced (and kept) at their pitch
+   */
+  get chordsShift(): number {
+    return this.chords && this.chords.part !== 'drums' ? this.octave * 12 : 0;
+  }
+
   /** Whether what the zone plays by itself is heard: not muted, not silenced by a solo */
   get audible(): boolean {
     return this.enabled && (Zone.solocount === 0 || this.solo);
+  }
+
+  /**
+   * Whether the zone sounds without your keys: its sequence, a held arp, its loop, or its
+   * chords / bass / drums. Mute and solo don't stop these, so a muted zone that plays by
+   * itself is shown as playing, only its keyboard marked as off
+   */
+  get playsByItself(): boolean {
+    if (this.chords) return this.chordsOn;
+    return (
+      this.sequence.active ||
+      (this.arp_enabled && this.arp_hold && this.arp_holdlist.length > 0) ||
+      (!!this.loop && this.loopOn)
+    );
   }
 
   /** The looper's position: ticks since the section began (-1 while stopped: a press waits for bar 1) */
@@ -2665,10 +2787,54 @@ export class Zone {
     this.paramLocks.stop(this.sequence.lockedAddresses());
     // the loop's pedal and wheels rest (a moment later: undo hands them to the new zone first)
     if (this.gestureRestTimer !== null) clearTimeout(this.gestureRestTimer);
-    this.gestureRestTimer = setTimeout(() => this.gestureMix.loopEnded(), 0);
+    this.gestureRestTimer = setTimeout(() => {
+      this.gestureMix.loopEnded();
+      this.gestureMix.chordsPedal(false);
+    }, 0);
+  }
+
+  /**
+   * A drums zone's hit (sound 0–5 of drum-kit.ts): the kit's note on its channel (the zone's unless
+   * the kit names one), straight to the output: Oct, the key range, Vel% and MPE don't apply.
+   * The note-off goes where the note-on went
+   */
+  playDrum(sound: number, on: boolean, velo: number): void {
+    const was = this.drumSounding.get(sound);
+    if (was) {
+      this.sendOut(Uint8Array.from([MIDI.MESSAGE.NOTE_OFF + was.ch, was.note, 0]), this.outputPortId);
+      this.drumSounding.delete(sound);
+      this.noteHistory.noteOff(sound);
+    }
+    if (!on) return;
+    const s = this.drumKit.sounds[sound];
+    if (!s) return;
+    const ch = s.ch >= 0 ? s.ch : this.channel;
+    // another sound on the same note (two sounds on one pad): its note-off would cut this hit
+    for (const [other, w] of this.drumSounding) {
+      if (w.note !== s.note || w.ch !== ch) continue;
+      this.sendOut(Uint8Array.from([MIDI.MESSAGE.NOTE_OFF + ch, s.note, 0]), this.outputPortId);
+      this.drumSounding.delete(other);
+      this.noteHistory.noteOff(other);
+    }
+    const v = Math.max(1, Math.min(127, Math.round(velo)));
+    this.sendOut(Uint8Array.from([MIDI.MESSAGE.NOTE_ON + ch, s.note, v]), this.outputPortId);
+    this.drumSounding.set(sound, { note: s.note, ch });
+    // the lane draws it in its sound's row, its name lights up
+    this.noteHistory.noteOn(sound, v);
+    this.drumLights[sound] = { at: performance.now(), v };
+    Zone.drumHit(this);
+  }
+
+  /** A kit row's test: the sound, short */
+  testDrum(sound: number): void {
+    this.playDrum(sound, true, 100);
+    setTimeout(() => {
+      if (this.drumSounding.has(sound)) this.playDrum(sound, false, 0);
+    }, 150);
   }
 
   panic(): void {
+    this.drumSounding.clear();
     // Global all-notes-off follows; just drop pending ring-outs
     this.paramLocks.cancelPending();
     this.noteHistory.closeAll();

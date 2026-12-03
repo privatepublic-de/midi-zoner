@@ -52,12 +52,6 @@
           title="Count in before Start: a bar (or two) of clicks, then the clock starts (Setup → Metronome)"
           >Count-in</a
         >
-        <a
-          id="toggleQuantChip"
-          class="lightButton active"
-          title="Zone switches wait for the bar: while the clock runs, M, S, Seq and Arp blink until the next bar (or beat, 16th: Setup → Switching) and switch there; press a blinking chip again to cancel it. ⇧-click does the opposite. Key switches and Mackie buttons wait too"
-          >At next bar</a
-        >
         <div
           class="ext-badge"
           title="Following an external clock: tempo, Start and Stop come from this input. Click to choose the clock source"
@@ -195,22 +189,21 @@
           <div class="drawer-row" title="While the clock runs, choosing A–D waits for the next bar, beat or 16th of the playing arrangement (in its meter); stopped, it switches at once">
             <span class="drawer-label">A–D</span>
             <div class="drawer-val">
-              <span class="drawer-hint">at next</span>
               <select id="seqquant">
-                <option value="2">bar</option>
-                <option value="8">beat</option>
-                <option value="14">16th note</option>
+                <option value="2">next bar</option>
+                <option value="8">next beat</option>
+                <option value="14">next 16th</option>
               </select>
             </div>
           </div>
-          <div class="drawer-row" title="With At next lit in the transport, a zone's M, S, Seq and Arp wait for the next bar, beat or 16th while the clock runs">
+          <div class="drawer-row" title="While the clock runs, a zone's M, S, Seq, Arp, Loop and Chords switches wait for the next bar, beat or 16th, or switch at once; ⇧-click does the other. Key switches and Mackie buttons follow it">
             <span class="drawer-label">Zone switches</span>
             <div class="drawer-val">
-              <span class="drawer-hint">at next</span>
               <select id="togglequant">
-                <option value="2">bar</option>
-                <option value="8">beat</option>
-                <option value="14">16th note</option>
+                <option value="2">next bar</option>
+                <option value="8">next beat</option>
+                <option value="14">next 16th</option>
+                <option value="0">at once</option>
               </select>
             </div>
           </div>
@@ -413,6 +406,11 @@
         <label for="sendinternalplaying">Only when playing</label>
       </p>
     </div>
+    <div id="waitChip" hidden>
+      <span class="wc-info"><span class="wc-led"></span><span class="wc-text"></span><span class="wc-when"></span></span>
+      <a class="lightButton wc-now">Now</a>
+      <a class="lightButton wc-cancel" title="Cancel them: nothing switches">×</a>
+    </div>
     <div id="toast">
       <div class="toastinner">This is the toast message!</div>
     </div>
@@ -464,7 +462,7 @@
         <button class="pr-select-all" title="Select all notes (⌘A)"><i class="material-icons">select_all</i>Select all</button>
         <button class="pr-delete" title="Delete the selected notes (⌫)"><i class="material-icons">delete</i>Delete</button>
         <span class="es-grow"></span>
-        <button class="es-undo"><i class="material-icons">undo</i><span class="es-step"></span></button>
+        <button class="es-undo"><i class="material-icons">undo</i></button>
         <button class="es-redo"><i class="material-icons">redo</i></button>
         <span class="es-sep"></span>
         <button class="es-done" title="Done (Esc)">Done</button>
@@ -500,8 +498,12 @@
         <span class="chs-zones"></span>
         <span class="es-sep"></span>
         <button class="es-play" title="Play / stop (Space)"></button>
+        <!-- Finish / Open end / Play on while the chords play live, next to Stop (chords.ts showEnds()) -->
+        <span class="chs-ends"></span>
         <span class="es-grow"></span>
-        <button class="es-undo"><i class="material-icons">undo</i><span class="es-step"></span></button>
+        <!-- what the shown zone does now, in a fixed slot so nothing moves at Start / Stop (showStatus()) -->
+        <span class="chs-status"></span>
+        <button class="es-undo"><i class="material-icons">undo</i></button>
         <button class="es-redo"><i class="material-icons">redo</i></button>
         <span class="es-sep"></span>
         <button class="es-done" title="Done (Esc)">Done</button>
@@ -528,7 +530,7 @@
           <i class="material-icons">double_arrow</i>Send all
         </button>
         <span class="es-grow"></span>
-        <button class="es-undo"><i class="material-icons">undo</i><span class="es-step"></span></button>
+        <button class="es-undo"><i class="material-icons">undo</i></button>
         <button class="es-redo"><i class="material-icons">redo</i></button>
         <span class="es-sep"></span>
         <button class="es-done" title="Done (Esc)">Done</button>

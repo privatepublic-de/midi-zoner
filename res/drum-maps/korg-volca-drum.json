@@ -1,0 +1,32 @@
+{
+  "format": "midi-zoner-drum-map",
+  "version": 1,
+  "name": "KORG volca drum",
+  "notes": "Parts 1–6 on channels 1–6, the volca drum's factory default (split channels): in its single channel mode a note doesn't choose the part. Set the parts to a kick, snare, rim, closed and open hat and a ride. Not checked on the device yet.",
+  "sounds": [
+    {
+      "note": 60,
+      "channel": 1
+    },
+    {
+      "note": 60,
+      "channel": 2
+    },
+    {
+      "note": 60,
+      "channel": 3
+    },
+    {
+      "note": 60,
+      "channel": 4
+    },
+    {
+      "note": 60,
+      "channel": 5
+    },
+    {
+      "note": 60,
+      "channel": 6
+    }
+  ]
+}

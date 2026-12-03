@@ -1,0 +1,32 @@
+{
+  "format": "midi-zoner-drum-map",
+  "version": 1,
+  "name": "Elektron Digitakt",
+  "notes": "Tracks 1\u20136 on channels 1\u20136, C4 plays a track's sample as recorded. Not checked on the device yet.",
+  "sounds": [
+    {
+      "note": 60,
+      "channel": 1
+    },
+    {
+      "note": 60,
+      "channel": 2
+    },
+    {
+      "note": 60,
+      "channel": 3
+    },
+    {
+      "note": 60,
+      "channel": 4
+    },
+    {
+      "note": 60,
+      "channel": 5
+    },
+    {
+      "note": 60,
+      "channel": 6
+    }
+  ]
+}

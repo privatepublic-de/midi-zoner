@@ -1,0 +1,26 @@
+{
+  "format": "midi-zoner-drum-map",
+  "version": 1,
+  "name": "KORG volca beats",
+  "notes": "No side stick or ride: Claves and Crash stand in. Not checked on the device yet.",
+  "sounds": [
+    {
+      "note": 36
+    },
+    {
+      "note": 38
+    },
+    {
+      "note": 75
+    },
+    {
+      "note": 42
+    },
+    {
+      "note": 46
+    },
+    {
+      "note": 49
+    }
+  ]
+}

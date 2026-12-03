@@ -63,15 +63,18 @@ export function createSeqActions(
   } = ctx;
   const { calcAndDisplayPercentage } = helpers;
 
-  const MODE_NAMES = { notes: 'Note sequence', drums: 'Drum sequence' };
-  /** A melodic sequence or drum lanes */
-  function setMode(mode: 'notes' | 'drums'): void {
-    const current = sequence.isDrumSequence ? 'drums' : 'notes';
+  const MODE_NAMES = { notes: 'Note sequence', drums: 'Drum sequence', hints: 'Chord hints' };
+  /** A melodic sequence, drum lanes, or chord hints (a melodic sequence that isn't played: its steps hint chords) */
+  function setMode(mode: 'notes' | 'drums' | 'hints'): void {
+    const current = sequence.isDrumSequence ? 'drums' : sequence.chordHints ? 'hints' : 'notes';
     if (mode === current) return;
     sequence.clearSelection();
+    // what the steps play goes off: hints play nothing, and drums are other notes
+    sequence.releaseSoundingNotes(false);
     sequence.isDrumSequence = mode === 'drums';
+    sequence.chordHints = mode === 'hints';
     updateValuesForZone(zoneindex);
-    toast(`${MODE_NAMES[mode]} mode`);
+    toast(mode === 'hints' ? 'Chord hints: the steps aren’t played, they hint chords to the zones following this one' : `${MODE_NAMES[mode]} mode`);
   }
 
   const actions: ActionMap = {
@@ -91,6 +94,7 @@ export function createSeqActions(
     },
     seq_mode_notes: () => setMode('notes'),
     seq_mode_drums: () => setMode('drums'),
+    seq_mode_hints: () => setMode('hints'),
     seq_steps: () => {
       sequence.length = clampedInput(element, 1, Sequence.MAX_STEPS, sequence.length);
       updateValuesForZone(zoneindex);

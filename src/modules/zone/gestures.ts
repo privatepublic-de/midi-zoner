@@ -397,6 +397,8 @@ export class GestureMix {
   private out = new Map<string, number>();
   /** The zone's Pedal button holds sustain down */
   pedal = false;
+  /** A chords zone's live chords hold sustain down (their Sustain setting) */
+  private chords = false;
   /** An old zone object after undo: the new one sends from now on */
   private detached = false;
 
@@ -406,7 +408,7 @@ export class GestureMix {
     const live = this.live.get(key);
     const loop = this.loop.get(key);
     if (isStepped(key)) {
-      const pedal = key === SUSTAIN && this.pedal;
+      const pedal = key === SUSTAIN && (this.pedal || this.chords);
       if (live === undefined && loop === undefined && !pedal && key !== SUSTAIN) return undefined;
       return Math.max(live ?? 0, loop ?? 0, pedal ? 127 : 0);
     }
@@ -428,6 +430,21 @@ export class GestureMix {
     if (this.detached) return;
     this.live.set(key, value);
     this.update(key, true);
+  }
+
+  /** Who holds sustain down besides the Pedal button, in words ('' = nobody) */
+  pedalBy(): string {
+    if ((this.live.get(SUSTAIN) ?? 0) >= 64) return 'your pedal';
+    if ((this.loop.get(SUSTAIN) ?? 0) >= 64) return 'the loop';
+    if (this.chords) return 'the chords';
+    return '';
+  }
+
+  /** A chords zone's live chords press or lift the pedal */
+  chordsPedal(down: boolean): void {
+    if (this.detached || this.chords === down) return;
+    this.chords = down;
+    this.update(SUSTAIN);
   }
 
   /** A value the loop plays */
@@ -464,6 +481,7 @@ export class GestureMix {
   /** The synth was reset (panic: CC 121): nothing is known to be sent */
   forget(): void {
     this.out.clear();
+    this.chords = false;
   }
 
   /** Undo: the replacing zone takes over what's held, played and sent; this one goes quiet */
@@ -473,6 +491,9 @@ export class GestureMix {
     to.out = this.out;
     to.pedal = this.pedal;
     this.detached = true;
+    // the live chords' pedal isn't handed on: the new zone's chords press it again with their next
+    // chord (their voice starts over), so it lifts now unless something else holds it
+    if (this.chords) to.update(SUSTAIN);
   }
 }
 

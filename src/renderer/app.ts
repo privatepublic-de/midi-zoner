@@ -1,4 +1,5 @@
-import { chordRoleFrom } from '../modules/zone/chord-settings';
+import { chordRoleFrom, ChordPart, PART_NAME } from '../modules/zone/chord-settings';
+import { kitFrom } from '../modules/zone/drum-kit';
 import DOM, { escapeHTML as esc } from '../modules/domutils';
 import { Zone } from '../modules/zone/zone-class';
 import { migrateSpacers } from '../modules/zone/cc-layout';
@@ -14,6 +15,7 @@ import { UndoHistory } from '../modules/undo-history';
 import { labelForZone } from '../modules/viewcontroller/action-labels';
 import { updateSheetHistory } from '../modules/viewcontroller/editor-sheet';
 import { loadDevicePresets } from '../modules/device-presets';
+import { loadDrumMaps } from '../modules/drum-maps';
 import { timeline, timelineClock, timelineTransport, timelineSection, timelineCountIn, timelineMeter } from '../modules/timeline';
 import { takeStore } from '../modules/take-store';
 import { initTakeFiles, loadSavedTakes, takesNeedSaving } from '../modules/take-files';
@@ -38,7 +40,6 @@ const zones: ZonesData = {
   arrangementIndex: 0,
   nextArrangementIndex: 0,
   arrangementQuantIndex: 2,
-  toggleQuantOn: true,
   toggleQuantIndex: 2,
   keySwitchEnabled: true,
   mackieOutlineEnabled: true,
@@ -205,6 +206,10 @@ function createZone(midi: MIDIInstance, zoneData: any, freshId = false): Zone {
   if (zoneData.colorIndex != null) zone.colorIndex = zoneData.colorIndex;
   // before the arrangement loads: a chords zone's Seq and Arp stay off
   zone.chords = chordRoleFrom(zoneData.chords);
+  zone.drumKit = kitFrom(zoneData.drum_kit);
+  if (typeof zoneData.drum_map?.id == 'string' && typeof zoneData.drum_map?.name == 'string') {
+    zone.drumMap = { id: zoneData.drum_map.id.slice(0, 200), name: zoneData.drum_map.name.slice(0, 200) };
+  }
 
   if (Array.isArray(zoneData.arrangements) && zoneData.arrangements.length > 0) {
     zone.arrangements = [...zoneData.arrangements];
@@ -264,8 +269,10 @@ function applyStoredZones(
       zones.meters = sanitizeMeters(storedZones.meters);
       // "3/4 bar" became "bar" (of the arrangement's meter)
       if (zones.arrangementQuantIndex === 3) zones.arrangementQuantIndex = 2;
-      if (![2, 8, 14].includes(zones.toggleQuantIndex)) zones.toggleQuantIndex = 2;
-      zones.toggleQuantOn = zones.toggleQuantOn !== false;
+      // until Nov 27, 2026 an "At next bar" chip switched waiting off: now "at once" (0)
+      if ((zones as any).toggleQuantOn === false) zones.toggleQuantIndex = 0;
+      delete (zones as any).toggleQuantOn;
+      if (![0, 2, 8, 14].includes(zones.toggleQuantIndex)) zones.toggleQuantIndex = 2;
       showToggleQuant();
       zones.list = [];
       for (let i = 0; i < (storedZones.list?.length ?? 0); i++) {
@@ -360,8 +367,7 @@ function sceneFromFile(data: Record<string, any>): Partial<ZonesData> & { list: 
     arrangementIndex,
     nextArrangementIndex: arrangementIndex,
     arrangementQuantIndex: int(data.arrangementQuantIndex, [2, 3, 8, 14], 2),
-    toggleQuantOn: bool(data.toggleQuantOn, true),
-    toggleQuantIndex: int(data.toggleQuantIndex, [2, 8, 14], 2),
+    toggleQuantIndex: data.toggleQuantOn === false ? 0 : int(data.toggleQuantIndex, [0, 2, 8, 14], 2),
     keySwitchEnabled: bool(data.keySwitchEnabled, true),
     mackieOutlineEnabled: bool(data.mackieOutlineEnabled, true),
     knownPortNames: { ...zones.knownPortNames, ...record(data.knownPortNames, isString) },
@@ -398,17 +404,23 @@ function isSwitchPoint(p: number, quant = zones.arrangementQuantIndex): boolean 
   return quant === 8 ? beat >= 0 : beat === 0;
 }
 
-const QUANT_NAMES: Record<number, string> = { 2: 'bar', 8: 'beat', 14: '16th' };
-
-/** The Quantize chip (lit while zone toggles wait for the boundary) and its setting */
+/** Where zone switches wait for (Setup → Switching → Zone switches) */
 function showToggleQuant(): void {
-  const chip = DOM.get('#toggleQuantChip');
-  if (!chip) return;
-  chip.classList.toggle('active', zones.toggleQuantOn);
   view.setToggleBoundary(zones.toggleQuantIndex);
-  // the Setup drawer's words: "Zone switches at next bar"
-  chip.textContent = `At next ${QUANT_NAMES[zones.toggleQuantIndex]}`;
   (DOM.get('#togglequant') as HTMLSelectElement).value = String(zones.toggleQuantIndex);
+}
+
+/** The waiting chip's Now: what waits lands on the next tick */
+let landNow = false;
+
+/** The transport's waiting chip, from the tick being handled (null: stopped) */
+function showWaiting(pos: number | null): void {
+  view.updateWaitChip({
+    head: pos === null ? null : pos - timeline.sectionStart,
+    nextArrangement: zones.nextArrangementIndex !== zones.arrangementIndex ? zones.nextArrangementIndex : null,
+    arrangementQuant: zones.arrangementQuantIndex,
+    zones: zones.list
+  });
 }
 
 /**
@@ -1154,6 +1166,14 @@ document.addEventListener('DOMContentLoaded', function () {
         ? (event.target as MIDIInput).id
         : MIDI.INTERNAL_PORT_ID;
       const isMackiePort = !!(midi.deviceIdMackieControl && sourcePortId === midi.deviceIdMackieControl);
+      // a drums zone's kit learning a sound's note: the next note from any input (before key switches)
+      if (!isMackiePort && msgtype === MIDI.MESSAGE.NOTE_ON && data[2] > 0) {
+        const learning = zones.list.find((z) => z.midiLearnDrumSound !== null);
+        if (learning) {
+          view.drumNoteLearned(learning, data[1]);
+          return;
+        }
+      }
       if (
         !isMackiePort &&
         zones.keySwitchEnabled &&
@@ -1317,8 +1337,10 @@ document.addEventListener('DOMContentLoaded', function () {
     clockHandler: (pos: number, tickIntervalMs: number, atMs: number) => {
       timelineMeter(activeMeter());
       timelineClock(pos, tickIntervalMs);
+      const now = landNow;
+      landNow = false;
       if (zones.nextArrangementIndex !== zones.arrangementIndex) {
-        if (isSwitchPoint(pos)) {
+        if (now || isSwitchPoint(pos)) {
           const newIndex = zones.nextArrangementIndex;
           // a loop being recorded ends here, in the outgoing arrangement (an undo step of its own)
           view.finishLoops();
@@ -1334,10 +1356,11 @@ document.addEventListener('DOMContentLoaded', function () {
         }
       }
       // waiting mutes and Seq/Arp switches land on this tick (after a switch: in the new arrangement)
-      if (view.hasPendingToggles() && isSwitchPoint(pos, zones.toggleQuantIndex)) {
+      if (view.hasPendingToggles() && (now || isSwitchPoint(pos, zones.toggleQuantIndex || 2))) {
         view.applyPendingToggles();
         sendMackieLeds();
       }
+      showWaiting(pos);
       // loop recordings and overdubs ending here: the loop plays from this tick
       view.landLoops(pos - timeline.sectionStart);
       // chords zones following a line live
@@ -1384,6 +1407,7 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         // nothing to wait for any more
         view.applyPendingToggles();
+        showWaiting(null);
         if (clockReturnPending) {
           const clockMsg = followClockSource();
           refreshPortLists();
@@ -1497,9 +1521,9 @@ document.addEventListener('DOMContentLoaded', function () {
         undoHistory.onChange = updateUndoRedoButtons;
         updateUndoRedoButtons();
 
-        /** `part`: a chords or bass zone, following the zone with a line (named after what it plays) */
-        function createNewZone(part?: 'chords' | 'bass'): void {
-          undoHistory.push(JSON.stringify(zones), part === 'bass' ? 'Add Bass Zone' : part ? 'Add Chords Zone' : 'Add Zone');
+        /** `part`: a chords, bass or drums zone, following the zone with a line (named after what it plays) */
+        function createNewZone(part?: ChordPart): void {
+          undoHistory.push(JSON.stringify(zones), part ? `Add ${PART_NAME[part]} Zone` : 'Add Zone');
           let colorIndex = 0;
           if (zones.list.length > 0) {
             colorIndex = zones.list[zones.list.length - 1].colorIndex + 1;
@@ -1511,7 +1535,7 @@ document.addEventListener('DOMContentLoaded', function () {
           }
           zones.list.push(newZone);
           if (part) {
-            newZone.label = part === 'bass' ? 'Bass' : 'Chords';
+            newZone.label = PART_NAME[part];
             view.playChords(newZone, part);
           }
           saveZones();
@@ -1526,7 +1550,7 @@ document.addEventListener('DOMContentLoaded', function () {
         // The "+ Add zone" link is re-rendered with the zones, so listen on the list
         DOM.get('#zones')!.addEventListener('click', (ev) => {
           const link = (ev.target as HTMLElement).closest<HTMLElement>('.addnewzone a');
-          if (link) createNewZone(link.dataset.part === 'bass' ? 'bass' : link.dataset.part === 'chords' ? 'chords' : undefined);
+          if (link) createNewZone((['chords', 'bass', 'drums'] as const).find((p) => p === link.dataset.part));
         });
         DOM.get('#deleteallzones')!.addEventListener('click', async () => {
           await ipcRenderer
@@ -1852,11 +1876,13 @@ document.addEventListener('DOMContentLoaded', function () {
     showToggleQuant();
     saveZones();
   });
-  DOM.on('#toggleQuantChip', 'click', () => {
-    zones.toggleQuantOn = !zones.toggleQuantOn;
-    showToggleQuant();
-    saveZones();
-  });
+  view.initWaitChip(
+    () => (landNow = true),
+    () => {
+      view.cancelWaiting();
+      sendMackieLeds();
+    }
+  );
   DOM.on('#aboutBtn', 'click', () => ipcRenderer.invoke('open-about'));
   // Setup floats over the zones (an overlay since Nov 2026: it grew too big to push them
   // down). It starts closed; the Setup button, Esc or a press outside it close it.
@@ -1873,7 +1899,7 @@ document.addEventListener('DOMContentLoaded', function () {
   // A press outside closes it and still does what it was aimed at. The top bar (transport,
   // undo, view) and what Setup opens (port windows, help, menus, dialogs) don't count.
   const SETUP_KEEPS_OPEN =
-    '#midisettings, #inputPortWindow, #clockOutPortWindow, #keySwitchHelpOverlay, #mackieHelpOverlay, #contextmenu, #toast, dialog';
+    '#midisettings, #inputPortWindow, #clockOutPortWindow, #keySwitchHelpOverlay, #mackieHelpOverlay, #contextmenu, #toast, dialog, .valuebtn';
   document.addEventListener(
     'pointerdown',
     (ev) => {
@@ -1933,6 +1959,12 @@ document.addEventListener('DOMContentLoaded', function () {
     // the count-in always clicks; from Start on only with Click
     metronomeTick(pos, atMs, tickIntervalMs, (p) => metronomeBeatAt(p, pos, false), (p) => p < 0 || metronomeSettings.click);
   };
+  loadDrumMaps()
+    .then((broken) => {
+      if (broken.length > 0) view.toast(`Skipped unreadable drum kits: ${broken.map(esc).join(', ')}`, { warning: true });
+      view.updateValuesForAllZones();
+    })
+    .catch((e) => console.log(e));
   loadDevicePresets()
     .then((broken) => {
       if (broken.length > 0) {

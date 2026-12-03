@@ -50,6 +50,14 @@ export class Sequence {
   isLiveRecording = false;
   isDrumSequence = false;
   drumLanes = 4;
+  /**
+   * Chord hints (melodic only): the steps aren't played; each step with notes that plays (its
+   * condition and chance as usual) hints a chord for its length to the chords and bass zones
+   * following this zone (harmonize.ts `chordOfNotes()`)
+   */
+  chordHints = false;
+  /** The hint steps played lately (run ticks, `at` to `end`), for the live chords; cleared on stop */
+  hintLog: { at: number; end: number; notes: number[] }[] = [];
   activeSteps: SeqStep[] = [];
   private ratchetQueue: { note: Note; noteOnPos: number; noteOffPos: number }[] = [];
   private readonly _midiMsgBuf = new Uint8Array(3);
@@ -85,7 +93,8 @@ export class Sequence {
       division: this._division,
       isDrumSequence: this.isDrumSequence,
       drumLanes: this.drumLanes,
-      drum_lanes: this.drum_lanes
+      drum_lanes: this.drum_lanes,
+      ...(this.chordHints ? { hints: true } : {})
     };
   }
 
@@ -507,6 +516,16 @@ export class Sequence {
 
     if (!shouldPlay) return;
 
+    // chord hints: nothing plays, the step is kept as the hint it gives (live chords read it)
+    if (this.chordHints) {
+      if (currentStep.notesArray.length) {
+        const at = this.currentPos;
+        this.hintLog.push({ at, end: at + Math.max(1, currentStep.length) * this.ticks, notes: currentStep.notesArray.map((n) => n.number) });
+        if (this.hintLog.length > 32) this.hintLog.splice(0, this.hintLog.length - 32);
+      }
+      return;
+    }
+
     if (this.zone.swingAmount > 0 && !this.zone.arp_enabled) {
       const swingOffset = swingOffsetMs(this.currentStepNumber, this.zone.swingAmount, this.ticks, tickIntervalMs);
       if (swingOffset > 0) {
@@ -530,6 +549,7 @@ export class Sequence {
   stopped(ringOut = false): void {
     this.releaseSoundingNotes(ringOut);
     this.chanceSeed = randomSeed();
+    this.hintLog = [];
     this.currentStepNumber = this.previousStepNumber = -1;
     this.drum_lanes.forEach((lane) => {
       if (lane) {
@@ -780,7 +800,7 @@ export class Sequence {
   }
 
   /** Release sounding notes (by timer with `ringOut`) and drop unsounded swung/ratchet hits. */
-  private releaseSoundingNotes(ringOut: boolean): void {
+  releaseSoundingNotes(ringOut: boolean): void {
     // Notes feeding the arpeggiator are not audible themselves; release them at once
     const ringOutNotes = ringOut && !this.zone.arp_enabled;
     this.activeSteps.forEach((astep) => {

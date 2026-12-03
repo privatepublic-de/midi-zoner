@@ -229,6 +229,8 @@ export interface SequenceJSON {
   isDrumSequence: boolean;
   drumLanes: number;
   drum_lanes: DrumLaneJSON[];
+  /** Chord hints: the steps aren't played, they hint chords to the zones following this one */
+  hints?: boolean;
 }
 
 export interface ZoneArrangementJSON {
@@ -316,6 +318,9 @@ export interface ZoneJSON {
   cc_controllers: CCController[];
   // Device preset the controllers were taken from (they are a copy)
   devicePreset?: { id: string; name: string } | null;
+  /** a drums zone's kit (drum-kit.ts kitJSON(); untrusted: kitFrom()) and the kit file it came from */
+  drum_kit?: { sounds: { note: number; channel?: number }[] };
+  drum_map?: { id: string; name: string } | null;
   // Index of the controller page the zone shows
   cc_page?: number;
   /** Plays chords or a bass line to another zone's line (chord-settings.ts ChordRole) */

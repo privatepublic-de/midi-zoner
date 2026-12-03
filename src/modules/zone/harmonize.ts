@@ -47,7 +47,7 @@ export interface Analysis {
   missing: number[];
 }
 
-type Quality = 'maj' | 'min' | 'dim' | 'aug' | '7' | 'sus4' | 'sus2' | 'q';
+export type Quality = 'maj' | 'min' | 'dim' | 'aug' | '7' | 'sus4' | 'sus2' | 'q';
 const QUALITY: Record<Quality, number[]> = {
   maj: [0, 4, 7],
   min: [0, 3, 7],
@@ -68,6 +68,8 @@ export interface Chord {
   /** `out`: free harmony (Harmony past FREE_FROM), a chord from outside the key on any root */
   kind: 'dia' | 'sec' | 'bor' | 'mod' | 'out';
   prior: number;
+  /** tones a chord hint wrote beyond the chord's own (semitones from the root: 11 in Cmaj7, 9 in C6): always voiced, named */
+  adds?: number[];
 }
 
 export interface HarmonyOptions {
@@ -92,6 +94,8 @@ export interface HarmonyOptions {
   unfold?: number;
   /** semitones up or down from where the voicing would go */
   register?: number;
+  /** chords: 0 close and drop 2 (as always) … 0.2 open (drop 3, drop 2+4, open triads) … 0.55 wide (a low pair and the rest an octave or more over it) … 1 as wide as fits */
+  spread?: number;
   /** the bass: 0 roots held … root and fifth … with approach notes … 1 walking, with skips */
   bassMove?: number;
   /** the bass: 0 straight … anticipations and off-beats … 1 wild (16th pickups and re-strikes) */
@@ -110,10 +114,17 @@ export interface HarmonyOptions {
   subs?: boolean;
   /** bass: a pedal point, the key's tonic held under the chords (pedalHolds()) */
   pedal?: boolean;
+  /** chords: the sustain pedal (CC 64), 0 off, 1 per chord, 2 on the beats, 3 on the loud hits, 4 on the strong beats (spanPedal()) */
+  sustain?: number;
   /** live: false = the combo doesn't wait while the line rests (no vamp loosened and thinned) */
   wait?: boolean;
+  /** live: 0 never … 1 often, licks of the line answered and riffs doubled in the follower's register (licks.ts) */
+  licks?: number;
+  /** live: the licks' quantize grid (ticks, 0 = as played) */
   /** live: chords kept, per segment (null: free to choose) */
   frozen?: (Chord | null)[];
+  /** chord hints per segment (the line zone's sequence with Chord hints on): fixed where a hint starts, leant on over the rest of it */
+  hints?: (SegmentHint | null)[];
   /** live: the key found earlier (hysteresis), else analysed */
   key?: Key;
 }
@@ -129,6 +140,7 @@ export function chordTones(c: Chord): number[] {
 }
 
 export function chordName(c: Chord): string {
+  if (c.adds?.length) return chordLabel(c.root, c.quality, c.adds);
   const r = NAMES[c.root];
   switch (c.quality) {
     case 'maj': return r;
@@ -139,6 +151,39 @@ export function chordName(c: Chord): string {
     case 'sus4': return r + 'sus4';
     case 'sus2': return r + 'sus2';
     case 'q': return r + '4ths'; // stacked fourths
+  }
+}
+
+/** A chord's name with the tones written beyond its type (a chord hint's): Cmaj7, Am7, C6, G9, Bm7b5 */
+export function chordLabel(root: number, q: Quality, adds: number[] = []): string {
+  const r = NAMES[root];
+  const a = new Set(adds);
+  switch (q) {
+    case 'maj':
+      if (a.has(11)) return r + (a.has(2) ? 'maj9' : 'maj7');
+      if (a.has(9)) return r + (a.has(2) ? '6/9' : '6');
+      return r + (a.has(2) ? 'add9' : '');
+    case 'min':
+      if (a.has(10)) return r + (a.has(5) ? 'm11' : a.has(2) ? 'm9' : 'm7');
+      if (a.has(11)) return r + 'm(maj7)';
+      if (a.has(9)) return r + 'm6';
+      return r + (a.has(2) ? 'madd9' : 'm');
+    case '7':
+      if (a.has(9)) return r + '13';
+      if (a.has(2)) return r + '9';
+      if (a.has(1)) return r + '7b9';
+      if (a.has(3)) return r + '7#9';
+      return r + '7';
+    case 'dim':
+      return r + (a.has(10) ? 'm7b5' : a.has(9) ? '°7' : '°');
+    case 'aug':
+      return r + (a.has(10) ? '+7' : a.has(11) ? '+maj7' : '+');
+    case 'sus4':
+      return r + (a.has(10) ? '7sus4' : 'sus4');
+    case 'sus2':
+      return r + 'sus2';
+    case 'q':
+      return r + '4ths';
   }
 }
 
@@ -219,11 +264,13 @@ const MINOR_MODES = [1, 5];
  * latest note is only where the line is now (often the fifth, a tune starting again), so the
  * tonic comes from where its phrases came to rest instead
  */
-export function analyse(line: LineNote[], length: number, meter: Meter = DEFAULT_METER, harmony = 0.5, begins = true, window = false): Analysis {
+export function analyse(line: LineNote[], length: number, meter: Meter = DEFAULT_METER, harmony = 0.5, begins = true, window = false, hinted?: HintWeights): Analysis {
   const segs = segmentsOf(length, meter);
   const seg = weighSegments(line, length, segs, meter);
   const hist = new Array(12).fill(0);
   seg.forEach((s) => s.forEach((x, pc) => (hist[pc] += x)));
+  // chords hinted count towards the key: their tones as held notes, their roots as emphasis
+  if (hinted) hinted.tones.forEach((x, pc) => (hist[pc] += x));
   const total = hist.reduce((a, b) => a + b, 0) || 1;
 
   // emphasis: the first strong note, the last note (live: where phrases rest), notes on bar 1s, the longest notes
@@ -257,6 +304,7 @@ export function analyse(line: LineNote[], length: number, meter: Meter = DEFAULT
     const lowest = Math.min(...sorted.map((n) => n.n));
     emph[lowest % 12] += 0.15;
   }
+  if (hinted) hinted.roots.forEach((x, pc) => (emph[pc] += x));
   const emphTotal = emph.reduce((a, b) => a + b, 0) || 1;
 
   const prior = [0.06, 0.035, 0.0, 0.015, 0.035, 0.05, -0.25];
@@ -332,6 +380,158 @@ export function triadOn(key: Key, deg: number): Quality {
   if (third === 3 && fifth === 7) return 'min';
   if (third === 3 && fifth === 6) return 'dim';
   return 'aug';
+}
+
+// ---------------------------------------------------------------- chord hints
+
+/**
+ * A chord hinted by the line zone's sequence (Chord hints on): a step's notes name a chord, a
+ * single note only its root (`quality` null: the engine chooses which chord on it)
+ */
+export interface ChordHint {
+  root: number;
+  quality: Quality | null;
+  /** tones written beyond the chord's own (semitones from the root), always voiced */
+  adds?: number[];
+}
+
+/**
+ * A segment's hint: `starts`, the hint comes in on this beat (its chord is fixed here); else the
+ * beat lies further on in it, where the chord is leant on but passing and approach chords may
+ * come in as often as Chord changes allows (as a player comps a lead sheet)
+ */
+export interface SegmentHint {
+  hint: ChordHint;
+  starts: boolean;
+}
+
+/** How much a beat further on in a hint likes chords that fit it: Chord changes Slow holds them, Fast lets other chords in */
+export function hintLean(changes: number, beats: number): number {
+  return lerp(2.0, 0.05, Math.max(0, Math.min(1, changes))) * beats;
+}
+
+/** A hint over a stretch of the line (ticks): from its step for the step's length */
+export interface HintSpan {
+  t: number;
+  end: number;
+  hint: ChordHint;
+}
+
+/** What hinted chords add to the key analysis: their tones (as held notes) and their roots (as emphasis) */
+export interface HintWeights {
+  tones: number[];
+  roots: number[];
+}
+
+/**
+ * How a hint's notes may be read, first match wins among equally good readings: the quality, the
+ * tones it needs (from the root), the tones it may have (the fifth) and colour tones that don't
+ * count against it (7ths, 6ths, 9ths and 11ths: the zone's 7th & 9th setting decides those)
+ */
+const HINT_READS: { q: Quality; need: number[]; may: number[] }[] = [
+  { q: '7', need: [0, 4, 10], may: [7, 2, 9, 1, 3, 6, 8] },
+  { q: 'dim', need: [0, 3, 6], may: [9, 10] },
+  { q: 'aug', need: [0, 4, 8], may: [10, 11] },
+  { q: 'min', need: [0, 3], may: [7, 10, 11, 2, 5, 9] },
+  { q: 'maj', need: [0, 4], may: [7, 11, 2, 9, 6] },
+  { q: 'sus4', need: [0, 5, 7], may: [10, 2] },
+  { q: 'sus2', need: [0, 2, 7], may: [10, 11] },
+  { q: 'q', need: [0, 5, 10], may: [3] }
+];
+
+/**
+ * The chord a step's notes name: the reading that explains the most notes as chord tones, from the
+ * lowest note on a tie (A C E G is Am, C E G A is C; E G C is C, B D F G is G7); a single pitch class, or
+ * notes that name no chord (C G), hint only the lowest note as the root. Null without notes
+ */
+export function chordOfNotes(notes: number[]): ChordHint | null {
+  if (!notes.length) return null;
+  const sorted = [...notes].sort((a, b) => a - b);
+  const pcs = [...new Set(sorted.map((n) => n % 12))];
+  if (pcs.length === 1) return { root: pcs[0], quality: null };
+  // fewer notes left over first, then fewer read as colour (B D F G is G7, not Dm with a 6th), then the lower root, then the reading listed first
+  let best: ChordHint | null = null;
+  let bestRank = Infinity;
+  pcs.forEach((root, order) => {
+    const rel = new Set(pcs.map((pc) => (pc - root + 12) % 12));
+    HINT_READS.forEach((r, ri) => {
+      if (!r.need.every((i) => rel.has(i))) return;
+      const over = [...rel].filter((i) => !r.need.includes(i) && !r.may.includes(i)).length;
+      // notes read only as colour (a 6th, 7th or 9th); the fifth is the chord's own
+      const colour = [...rel].filter((i) => r.may.includes(i) && i !== 7).length;
+      const rank = over * 10000 + colour * 1000 + order * 10 + ri;
+      if (rank < bestRank) {
+        bestRank = rank;
+        const own = QUALITY[r.q];
+        const adds = [...rel].filter((i) => !own.includes(i)).sort((x, y) => x - y);
+        best = adds.length ? { root, quality: r.q, adds } : { root, quality: r.q };
+      }
+    });
+  });
+  return best ?? { root: sorted[0] % 12, quality: null };
+}
+
+/** A hint's name in the lanes: the chord ("Am"), or "on D" for a root only */
+export function hintName(h: ChordHint): string {
+  return h.quality ? chordLabel(h.root, h.quality, h.adds) : `on ${NAMES[h.root]}`;
+}
+
+/** Whether a chord is what a hint asks for (its root, and its quality when the hint names one) */
+export function fitsHint(c: Chord, h: ChordHint): boolean {
+  return c.root === h.root && (h.quality === null || c.quality === h.quality);
+}
+
+/** A hinted chord the key's choices don't have: the key's own triad on that root, else major */
+export function chordForHint(h: ChordHint, key: Key): Chord {
+  const s = MODE_STEPS[key.mode];
+  const deg = s.indexOf((h.root - key.tonic + 12) % 12);
+  const own = deg >= 0 ? triadOn(key, deg) : null;
+  const quality = h.quality ?? (own && own !== 'aug' ? own : 'maj');
+  const dia = deg >= 0 && quality === own;
+  return withAdds({ root: h.root, quality, degree: dia ? deg : -1, kind: dia ? 'dia' : 'bor', prior: 0 }, h);
+}
+
+/** The chord with the tones a hint wrote beyond it (a copy; the chord itself when there are none) */
+export function withAdds(c: Chord, h: ChordHint | null | undefined): Chord {
+  return h?.adds?.length && fitsHint(c, h) ? { ...c, adds: h.adds } : c;
+}
+
+/**
+ * The hint for each segment: the one covering the most of it (any part of it counts), else null;
+ * it starts there when it comes in within the segment (a few ticks early counts, as for notes)
+ */
+export function hintsPerSegment(segs: { t: number; end: number }[], spans: HintSpan[]): (SegmentHint | null)[] {
+  return segs.map((s) => {
+    let best: HintSpan | null = null;
+    let most = 0;
+    for (const h of spans) {
+      const o = Math.min(s.end, h.end) - Math.max(s.t, h.t);
+      if (o > most) {
+        most = o;
+        best = h;
+      }
+    }
+    return best ? { hint: best.hint, starts: best.t >= s.t - EARLY } : null;
+  });
+}
+
+/** What the hinted segments add to the key analysis: each chord tone as a note held over the segment, the root emphasised */
+export function hintWeights(segs: { t: number; end: number }[], hints: (ChordHint | null)[]): HintWeights | undefined {
+  // (each segment's chord hint, started there or not)
+  if (!hints.some((h) => h)) return undefined;
+  const tones = new Array(12).fill(0);
+  const roots = new Array(12).fill(0);
+  hints.forEach((h, i) => {
+    if (!h) return;
+    const beats = (segs[i].end - segs[i].t) / PPQ;
+    if (h.quality) for (const pc of QUALITY[h.quality].map((x) => (h.root + x) % 12)) tones[pc] += 0.5 * beats;
+    tones[h.root] += (h.quality ? 0.3 : 0.8) * beats;
+    // a root alone still says its fifth (every chord the engine picks on it has one): roots C and Bb
+    // then give C, G, Bb, F, enough for a key without a note played
+    if (!h.quality) tones[(h.root + 7) % 12] += 0.4 * beats;
+    roots[h.root] += 0.1 * beats;
+  });
+  return { tones, roots };
 }
 
 /**
@@ -484,13 +684,18 @@ export function changeCost(s: Segment, changes: number): number {
 
 export function progress(line: LineNote[], length: number, meter: Meter, o: HarmonyOptions): Progression {
   const h = Math.max(0, Math.min(1, o.harmony));
-  const analysis = o.key ? undefined : analyse(line, length, meter, h);
-  const key = o.key ?? analysis!.keys[0];
   const segs = segmentsOf(length, meter);
+  const hints = segs.map((_, i) => o.hints?.[i] ?? null);
+  const analysis = o.key ? undefined : analyse(line, length, meter, h, true, false, hintWeights(segs, hints.map((x) => x?.hint ?? null)));
+  const key = o.key ?? analysis!.keys[0];
   const w = weighSegments(line, length, segs, meter);
   const voc = vocabulary(key, h, !!o.blues, !!o.subs);
   const K = voc.length;
   const N = segs.length;
+  // hinted segments: only chords that fit the hint (one the key's choices lack is added)
+  hints.forEach((ht) => {
+    if (ht && !voc.some((c) => fitsHint(c, ht.hint))) voc.push(chordForHint(ht.hint, key));
+  });
   const frozen = o.frozen ?? [];
   const fixed = frozen.map((c) => (c ? voc.findIndex((v) => v.root === c.root && v.quality === c.quality) : -1));
   frozen.forEach((c, i) => {
@@ -513,6 +718,9 @@ export function progress(line: LineNote[], length: number, meter: Meter, o: Harm
       let x = fitOf(w[i], c, key) + 0.25 * c.prior * len;
       if (o.seed) x += (hashRoll(o.seed, s.bar, c.root, QUALITY_INDEX[c.quality]) - 0.5) * 1.2 * len;
       x += freeNoise(o, s, c) * len;
+      // further on in a hint: its chords are liked, others may pass (as Chord changes allows)
+      const ht = hints[i];
+      if (ht && !ht.starts && fitsHint(c, ht.hint)) x += hintLean(o.changes, len);
       return x;
     })
   );
@@ -522,7 +730,14 @@ export function progress(line: LineNote[], length: number, meter: Meter, o: Harm
   // a change into segment i costs trans[a][b] + off[i] (staying costs nothing)
   const off = segs.map((s) => -changeCost(s, o.changes) + (s.beat === 0 ? 0.25 * (1 - h) : 0));
   const step = (i: number, a: number, b: number) => (a === b ? 0 : trans[a][b] + off[i]);
-  const allowed = (i: number, k: number) => (fixed[i] >= 0 ? fixed[i] === k : k < K);
+  // chords kept first (live already followed the hints), then hints; chords added for a hint or a kept chord only where asked for
+  // (a chord added for a hint may also go on over the rest of it)
+  const allowed = (i: number, k: number) => {
+    if (fixed[i] >= 0) return fixed[i] === k;
+    const ht = hints[i];
+    if (ht?.starts) return fitsHint(voc[k], ht.hint);
+    return k < K || (!!ht && fitsHint(voc[k], ht.hint));
+  };
   const lastBonus = voc.map(cadenceLast);
 
   // An upper bound per first chord, from one backward pass: rest[b] = the best from segment i on
@@ -531,7 +746,7 @@ export function progress(line: LineNote[], length: number, meter: Meter, o: Harm
   for (let b = 0; b < KK; b++) {
     if (!allowed(N - 1, b)) continue;
     let close = N > 1 ? -Infinity : 0;
-    if (N > 1) for (let f = 0; f < K; f++) close = Math.max(close, step(0, b, f));
+    if (N > 1) for (let f = 0; f < KK; f++) if (allowed(0, f)) close = Math.max(close, step(0, b, f));
     rest[b] = node[N - 1][b] + lastBonus[b] + close;
   }
   for (let i = N - 2; i >= 1; i--) {
@@ -547,7 +762,7 @@ export function progress(line: LineNote[], length: number, meter: Meter, o: Harm
 
   // Viterbi for each first chord, then close the cycle (last → first). The most promising first
   // chords go first, and one whose bound can't beat the best is skipped: the same result, far fewer runs
-  const firsts = (fixed[0] >= 0 ? [fixed[0]] : [...Array(K).keys()]).map((f) => {
+  const firsts = [...Array(KK).keys()].filter((f) => allowed(0, f)).map((f) => {
     let u = node[0][f] + cadenceFirst(voc[f]);
     if (N > 1) {
       let m = -Infinity;
@@ -602,7 +817,18 @@ export function progress(line: LineNote[], length: number, meter: Meter, o: Harm
       }
     }
   }
-  return { key, analysis, segments: segs, chords: bestPath.map((k) => voc[k]) };
+  // the tones hints (or kept chords) wrote go with their chords; one object per chord and tones,
+  // so spans() still merges a chord held over several beats
+  const memo = new Map<string, Chord>();
+  const chords = bestPath.map((k, i) => {
+    const adds = frozen[i]?.adds ?? (hints[i] && fitsHint(voc[k], hints[i]!.hint) ? hints[i]!.hint.adds : undefined);
+    if (!adds?.length) return voc[k];
+    const id = `${k}|${adds.join(',')}`;
+    let c = memo.get(id);
+    if (!c) memo.set(id, (c = { ...voc[k], adds }));
+    return c;
+  });
+  return { key, analysis, segments: segs, chords };
 }
 
 export const QUALITY_INDEX: Record<Quality, number> = { maj: 0, min: 1, dim: 2, aug: 3, '7': 4, sus4: 5, sus2: 6, q: 7 };
@@ -636,6 +862,8 @@ export function chart(p: Progression): string {
 export interface Accompaniment {
   progression: Progression;
   notes: LineNote[]; // chords
+  /** the chords' sustain pedal as a gesture series (zone/gestures.ts, `c64`: [t, value, …]), when it pedals */
+  pedal?: number[];
   bass: LineNote[]; // roots, for a second zone
   rhythm: string; // the rhythm's name
 }
@@ -662,6 +890,11 @@ function voicedTones(c: Chord, key: Key, colour: number, line: number[], h: numb
     add((c.root + 3 * 5) % 12); // a fourth fourth
   }
   void h;
+  // tones a chord hint wrote: always, whatever 7th & 9th says or the line plays
+  for (const i of c.adds ?? []) {
+    const pc = (c.root + i) % 12;
+    if (!base.includes(pc)) base.push(pc);
+  }
   // shells: over a bass zone, a chord with its seventh leaves the root out (and the fifth with a 9th)
   if (shell && base.length >= 4 && base.some((pc) => pc === (c.root + 10) % 12 || pc === (c.root + 11) % 12)) {
     base.splice(base.indexOf(c.root % 12), 1);
@@ -692,10 +925,16 @@ function powerVoicings(chord: Chord, low: number, high: number): number[][] {
   return out;
 }
 
-function voicings(tones: number[], low: number, high: number): number[][] {
+/**
+ * Voicings in range by Spread: close position and drop 2 (at 0, as always); from 0.2 open ones:
+ * drop 3 and drop 2+4, open triads (1-5-3, a tenth); from 0.55 wide: a low pair (the lowest tone and
+ * its fifth, seventh or tenth, as a left hand) with the rest an octave or more over its lowest
+ */
+function voicings(tones: number[], low: number, high: number, spread = 0, root = tones[0]): number[][] {
   // every inversion, close and open (drop 2), in range
   const out: number[][] = [];
   const n = tones.length;
+  const sorted = (v: number[]) => [...v].sort((a, b) => a - b);
   for (let inv = 0; inv < n; inv++) {
     const order = [...tones.slice(inv), ...tones.slice(0, inv)];
     for (let base = low - 12; base <= high; base++) {
@@ -706,9 +945,62 @@ function voicings(tones: number[], low: number, high: number): number[][] {
         while (x % 12 !== order[i]) x++;
         close.push(x);
       }
-      const drop2 = n >= 4 ? [close[n - 2] - 12, ...close.filter((_, i) => i !== n - 2)].sort((a, b) => a - b) : null;
-      for (const v of drop2 ? [close, drop2] : [close]) {
+      const vs = [close];
+      if (n >= 4) vs.push(sorted([close[n - 2] - 12, ...close.filter((_, i) => i !== n - 2)]));
+      if (spread >= 0.2) {
+        if (n >= 4) {
+          // drop 3, drop 2+4
+          vs.push(sorted([close[n - 3] - 12, ...close.filter((_, i) => i !== n - 3)]));
+          vs.push(sorted([close[n - 2] - 12, close[n - 4] - 12, ...close.filter((_, i) => i !== n - 2 && i !== n - 4)]));
+        } else if (n === 3) {
+          // open triads: the middle tone an octave up (1-5-3 from root position: a tenth on top)
+          vs.push([close[0], close[2], close[1] + 12]);
+        }
+      }
+      for (const v of vs) {
         if (v[0] >= low && v[v.length - 1] <= high) out.push(v);
+      }
+    }
+  }
+  if (spread >= 0.55 && n >= 2) out.push(...wideVoicings(tones, low, high, root));
+  return out;
+}
+
+/**
+ * Two hands: a low pair, the rest an octave or more over its lowest note; three on top with the
+ * root or the pair's notes doubled, or, short of room under the line, only the chord's own
+ */
+function wideVoicings(tones: number[], low: number, high: number, root: number): number[][] {
+  const out: number[][] = [];
+  for (const b0 of tones) {
+    if (isNinth(b0, root)) continue;
+    // the pair's top, as a left hand plays it: the fifth, the seventh, the tritone of a dominant's
+    // guide tones or the tenth (else the low note alone)
+    const iv = (pc: number) => (pc - b0 + 12) % 12;
+    const step = [7, 10, 11, 6, 16].map((i) => ({ i, pc: tones.find((pc) => iv(pc) === i % 12) })).find((x) => x.pc !== undefined);
+    const partner = step?.pc;
+    const own = tones.filter((pc) => pc !== b0 && pc !== partner);
+    const full = [...own];
+    for (const d of [root, partner, b0]) if (full.length < 3 && d !== undefined && tones.includes(d) && !full.includes(d)) full.push(d);
+    for (const rest of full.length > own.length && own.length >= 2 ? [full, own] : [full]) {
+      if (!rest.length) continue;
+      // in order round the octave, so that turning it gives its inversions
+      rest.sort((a, c) => a - c);
+      for (let b = low; b <= high - 12; b++) {
+        if (b % 12 !== b0) continue;
+        const pair = step ? [b, b + step.i] : [b];
+        for (let inv = 0; inv < rest.length; inv++) {
+          const order = [...rest.slice(inv), ...rest.slice(0, inv)];
+          let x = Math.max(b + 12, pair[pair.length - 1] + 3);
+          while (x % 12 !== order[0]) x++;
+          const upper = [x];
+          for (let i = 1; i < order.length; i++) {
+            let y = upper[i - 1] + 1;
+            while (y % 12 !== order[i]) y++;
+            upper.push(y);
+          }
+          if (upper[upper.length - 1] <= high) out.push([...pair, ...upper]);
+        }
       }
     }
   }
@@ -727,13 +1019,22 @@ interface Hit {
   v: number;
 }
 
-export const RHYTHMS = ['Held', 'Beats', 'Pushes', 'Backbeat', 'Off-beats', 'Eighths', 'Scattered', 'Comping', 'Broken', 'Dotted', 'Strong beats'] as const;
+/** Indices 12–14 are a bass's own figures (rhythmFor() keeps them off chords zones) */
+export const RHYTHMS = ['Held', 'Beats', 'Pushes', 'Backbeat', 'Off-beats', 'Eighths', 'Scattered', 'Comping', 'Broken', 'Dotted', 'Strong beats', 'Sparse', 'Off-beats', 'Comping', 'Sparse'] as const;
+/** The bass's Off-beats: each beat its note, the & its octave (bassFigure()) */
+export const BASS_OFFBEATS = 12;
+/** The bass's Comping: its line on the Charleston figures the chords' Comping plays (bassFigure()) */
+export const BASS_COMPING = 13;
+/** The bass's Sparse: the chord's note where it comes in, then a note or two a bar anywhere (bassFigure()) */
+export const BASS_SPARSE = 14;
 /** The Broken rhythm's index: chord tones one after another, an 8th each */
 export const BROKEN = 8;
 /** The Dotted rhythm's index: hits on groups of 8ths, 3+3+2 in 4/4 (figureGroups()) */
 export const DOTTED = 9;
+/** The Sparse rhythm's index: a hit or two per bar, anywhere (sparseHits()) */
+export const SPARSE = 11;
 /** The order the Rhythm dropdown lists them: on the beat from held to busy, then off the beat, then free (indices of RHYTHMS; new ones are appended there, saved settings keep theirs) */
-export const RHYTHM_ORDER = [0, 10, 1, 3, 5, 8, 2, 9, 7, 4, 6];
+export const RHYTHM_ORDER = [0, 10, 1, 3, 5, 8, 2, 9, 7, 4, 11, 6];
 
 /** The 8ths of a span, from its start (ticks from the span's start) */
 function eighthsOf(span: { t: number; end: number }, meter: Meter): number[] {
@@ -813,6 +1114,78 @@ function scatteredHits(span: { t: number; end: number }, meter: Meter, seed: num
   return hits;
 }
 
+/**
+ * Sparse: a bar's own hits (ticks from its 1): none, one or two (one the most often), each on a
+ * beat, on an & or a 16th before a beat (the off-beats a little likelier), at least a beat apart.
+ * From the bar and the seed, so a bar plays the same each time round
+ */
+function sparseBar(b: number, meter: Meter, seed: number): Hit[] {
+  const bar = barTicks(meter);
+  const sixteenth = PPQ / 4;
+  const offs = beatOffsets(meter);
+  const r = (i: number, k: number) => hashRoll(seed + 4421, b, i, k);
+  const c = r(0, 1);
+  const count = c < 0.2 ? 0 : c < 0.75 ? 1 : 2;
+  // the places a hit may go, weighted: beats, &s (an 8th after a beat, before the next), a 16th before a beat or the next 1
+  const cands: { t: number; w: number }[] = [];
+  offs.forEach((o, i) => {
+    const next = i + 1 < offs.length ? offs[i + 1] : bar;
+    cands.push({ t: o, w: 1 });
+    if (o + PPQ / 2 < next - 0.5) cands.push({ t: o + PPQ / 2, w: 1.4 });
+    if (next - sixteenth > o + 0.5 && next - sixteenth !== o + PPQ / 2) cands.push({ t: next - sixteenth, w: 1.1 });
+  });
+  const hits: Hit[] = [];
+  for (let h = 0; h < count; h++) {
+    const free = cands.filter((c) => hits.every((x) => Math.abs(x.t - c.t) >= PPQ - 0.5));
+    if (!free.length) break;
+    let x = r(h + 1, 3) * free.reduce((sum, c) => sum + c.w, 0);
+    const pick = free.find((c) => (x -= c.w) < 0) ?? free[free.length - 1];
+    hits.push({ t: pick.t, d: PPQ, v: 76 + Math.round(10 * r(h + 1, 4)) });
+  }
+  return hits.sort((a, b) => a.t - b.t);
+}
+
+/** Sparse: a bar's hits as played (ticks from its 1): its own, less one too close after the previous bar's last (¾ beat) */
+function sparseKept(b: number, meter: Meter, seed: number): Hit[] {
+  const bar = barTicks(meter);
+  const before = sparseBar(b - 1, meter, seed);
+  const last = before.length ? before[before.length - 1].t - bar : -Infinity;
+  return sparseBar(b, meter, seed).filter((h) => h.t - last >= PPQ * 0.75);
+}
+
+/**
+ * Sparse over a chord's span: the bars' own hits (sparseKept(), at their places in the song, so
+ * live and a kept loop play the same), and a chord coming in (`enters`) is struck once near where
+ * it comes in (on it, an 8th or a 16th later; an 8th late when a hit just before is too close), the
+ * loudest, so no change goes unheard. It takes the place of its bar's own hits after it (a chord
+ * lasting the bar keeps one of them half the time). Each rings up to the next hit, about a beat
+ */
+function sparseHits(span: { t: number; end: number }, meter: Meter, seed: number, enters: boolean): Hit[] {
+  const bar = barTicks(meter);
+  const len = span.end - span.t;
+  const near = PPQ * 0.75;
+  // the bars' own hits around the span, in song ticks
+  const all: Hit[] = [];
+  for (let b = Math.floor(span.t / bar) - 1; b * bar < span.end; b++) for (const h of sparseKept(b, meter, seed)) all.push({ ...h, t: b * bar + h.t });
+  let hits = all.filter((h) => h.t >= span.t - 0.5 && h.t < span.end - 0.5).map((h) => ({ ...h, t: Math.max(0, h.t - span.t) }));
+  if (enters && !hits.some((h) => h.t < PPQ - 0.5)) {
+    const prev = all.filter((h) => h.t < span.t - 0.5).pop();
+    const r = hashRoll(seed + 4421, Math.round(span.t), 9, 5);
+    let t = r < 0.45 ? 0 : r < 0.8 ? PPQ / 2 : PPQ / 4;
+    if (prev && span.t + t - prev.t < near) t = PPQ / 2;
+    if (t >= len - PPQ / 4) t = 0;
+    // the entry's bar: its own hits after it go; a chord lasting the bar or longer keeps one of them half the time
+    const entryBar = Math.floor((span.t + t) / bar);
+    let left = len >= bar - 0.5 && hashRoll(seed + 4421, Math.round(span.t), 9, 6) < 0.5 ? 1 : 0;
+    hits = [
+      { t, d: PPQ, v: 90 },
+      ...hits.filter((h) => h.t >= t + near && (Math.floor((span.t + h.t) / bar) !== entryBar || left-- > 0))
+    ];
+  }
+  hits.forEach((h, k) => (h.d = Math.min(PPQ * 1.1, (k + 1 < hits.length ? hits[k + 1].t : len) - h.t) * 0.9));
+  return hits.filter((h) => h.d > 1);
+}
+
 /** Charleston patterns in a bar (ticks from its 1, 4/4 positions; cut to shorter bars) */
 const CHARLESTON: number[][] = [
   [0, 36], // the Charleston: 1, & of 2
@@ -861,7 +1234,14 @@ function swungNote(n: LineNote, swing: number): LineNote {
 }
 
 /** The hits of one chord span, by rhythm style */
-export function hitsOf(style: number, span: { t: number; end: number }, meter: Meter, segs: Segment[], seed = 0): Hit[] {
+/** Where a bar's strong beats are (ticks into it): its 1 and its middle (1 and 3 in 4/4, 1 and 4 in 6/8 and 5/4; 3/4 and 7/8 only the 1) */
+export function strongOffsets(meter: Meter): number[] {
+  const offs = beatOffsets(meter);
+  const mid = offs.length % 2 === 0 ? offs.length / 2 : offs.length >= 5 ? Math.ceil(offs.length / 2) : -1;
+  return [0, ...(mid > 0 ? [offs[mid]] : [])];
+}
+
+export function hitsOf(style: number, span: { t: number; end: number }, meter: Meter, segs: Segment[], seed = 0, enters = true): Hit[] {
   const len = span.end - span.t;
   const beats = segs.filter((s) => s.t >= span.t && s.t < span.end);
   const eighth = PPQ / 2;
@@ -879,15 +1259,15 @@ export function hitsOf(style: number, span: { t: number; end: number }, meter: M
       return beats.filter((s) => s.beat % 2 === 1).map((s) => ({ t: s.t - span.t, d: Math.min(eighth, s.end - s.t) * 0.7, v: 84 }));
     case 6: // scattered: irregular comping on 8ths and 16ths, a different pattern every bar (with the seed)
       return scatteredHits(span, meter, seed);
+    case SPARSE: // Sparse: a hit or two per bar, a chord coming in struck once (with the seed)
+      return sparseHits(span, meter, seed, enters);
     case 7: // Comping: 1 and the & of 2 (the Charleston), with variations per bar (with the seed)
       return charlestonHits(span, meter, seed);
     case 10: {
       // Strong beats: the bar's 1 and its middle (1 and 3 in 4/4, 1 and 4 in 6/8 and 5/4; 3/4 only
       // the 1), each up to the next; a chord coming in between them is struck where it comes in
       const bar = barTicks(meter);
-      const offs = beatOffsets(meter);
-      const mid = offs.length % 2 === 0 ? offs.length / 2 : offs.length >= 5 ? Math.ceil(offs.length / 2) : -1;
-      const strong = [0, ...(mid > 0 ? [offs[mid]] : [])];
+      const strong = strongOffsets(meter);
       const at: number[] = [];
       for (let b = Math.floor(span.t / bar); b * bar < span.end; b++) for (const o of strong) if (b * bar + o >= span.t - 0.5 && b * bar + o < span.end - 0.5) at.push(b * bar + o - span.t);
       if (!at.length || at[0] > 0.5) at.unshift(0);
@@ -1018,8 +1398,35 @@ export interface Range {
 
 export function rangeFor(line: LineNote[], o: HarmonyOptions): Range {
   const reg = registerFor(line, o.register ?? 0);
+  // open voicings need room: with Spread the range grows downwards (the top stays where it was,
+  // under the line), to G2 at most, over a bass zone to C3
+  const down = Math.round(spreadOf(o) * 14);
   // a register moved towards the line may cross into it
-  return { low: o.low ?? reg.low, high: o.high ?? reg.high, over: reg.over, around: reg.around, shift: Math.round(o.register ?? 0) };
+  return {
+    low: o.low ?? Math.min(reg.low, Math.max(o.shell ? FLOOR : WIDE_FLOOR, reg.low - down)),
+    high: o.high ?? reg.high,
+    over: reg.over,
+    around: reg.around,
+    shift: Math.round(o.register ?? 0)
+  };
+}
+
+/** Wide voicings go down to G2 at most (a left hand's fifth; lower is the bass's); over a bass zone to C3 */
+const WIDE_FLOOR = 43;
+
+function spreadOf(o: HarmonyOptions): number {
+  return Math.max(0, Math.min(1, o.spread ?? 0));
+}
+
+/** A 9th (or b9) of the chord: no low note of an open voicing */
+function isNinth(n: number, root: number): boolean {
+  const i = (n - root + 120) % 12;
+  return i === 1 || i === 2;
+}
+
+/** A voicing's width wanted by Spread (semitones, 0: no wish, as always) */
+function spreadWish(spread: number): number {
+  return spread <= 0 ? 0 : 12 + spread * 13;
 }
 
 /** A chord's voicing: near the last one, clear of the line's notes (`lineNotes`: sounding with it) */
@@ -1027,7 +1434,9 @@ export function voiceChord(chord: Chord, key: Key, o: HarmonyOptions, lineNotes:
   const { low, high, over, around, shift } = r;
   const tones = voicedTones(chord, key, o.colour, lineNotes.map((n) => n % 12), o.harmony, !!o.shell);
   // power chords (Colour at its very bottom): root, fifth and the octave, no third
-  let cands = isPower(o) ? powerVoicings(chord, low, high) : voicings(tones, low, high);
+  const spread = spreadOf(o);
+  const wish = isPower(o) ? 0 : spreadWish(spread);
+  let cands = isPower(o) ? powerVoicings(chord, low, high) : voicings(tones, low, high, spread, chord.root % 12);
   if (!cands.length) cands = voicings(QUALITY[chord.quality].map((x) => (chord.root + x) % 12), low - 3, high + 7);
   if (!cands.length) cands = [QUALITY[chord.quality].map((x) => low + ((chord.root + x - low + 120) % 12))].map((v) => v.sort((a, b) => a - b));
   const cost = (v: number[]) =>
@@ -1040,13 +1449,18 @@ export function voiceChord(chord: Chord, key: Key, o: HarmonyOptions, lineNotes:
       ? 0
       : over
         ? Math.max(0, (lineNotes.length ? Math.max(...lineNotes) : 0) + Math.min(0, shift) - v[0]) * 0.8
-        : Math.max(0, v[v.length - 1] - (lineNotes.length ? Math.min(...lineNotes) : 127) - Math.max(0, shift)) * 0.8) +
-    mud(v);
+        : // a wide voicing reaches down for its width, not up over the line
+        Math.max(0, v[v.length - 1] - (lineNotes.length ? Math.min(...lineNotes) : 127) - Math.max(0, shift)) * (wish ? 0.8 + 2 * spread : 0.8)) +
+    mud(v) +
+    // Spread: narrower than wished costs (a wide voicing still moves smoothly)
+    (wish ? Math.max(0, wish - (v[v.length - 1] - v[0])) * (0.5 + spread) : 0) +
+    // and a 9th doesn't go to the bottom of an open voicing (it sounds as the bass)
+    (wish && isNinth(v[0], chord.root) ? 8 : 0);
   return cands.reduce((a, b) => (cost(b) < cost(a) ? b : a), cands[0]);
 }
 
 /** Each rhythm's loudest hit (hitsOf): its strong hits bark when the accents are in the middle */
-const STYLE_LOUDEST = [76, 90, 92, 84, 80, 96, 92, 88, 86, 92, 90];
+const STYLE_LOUDEST = [76, 90, 92, 84, 80, 96, 92, 88, 86, 92, 90, 90];
 
 /**
  * Dynamics of a hit (`o.dynamics`: 0 even … 1 barking). How strong a hit is comes from the
@@ -1105,7 +1519,8 @@ export function spanNotes(
   style: number,
   o: HarmonyOptions,
   meter: Meter,
-  wrap: number
+  wrap: number,
+  enters = true
 ): LineNote[] {
   const notes: LineNote[] = [];
   const unfold = Math.max(0, Math.min(1, o.unfold ?? 0));
@@ -1118,7 +1533,7 @@ export function spanNotes(
     const at = Math.round((spanLen * unfold * r) / (most + 1) / (PPQ / 2)) * (PPQ / 2);
     return Math.min(Math.max(PPQ / 2, at), spanLen - PPQ / 2);
   };
-  const hits = hitsOf(style, s, meter, segs, o.seed);
+  const hits = hitsOf(style, s, meter, segs, o.seed, enters);
   if (style === BROKEN) return brokenNotes(chord, v, s, hits, o, meter, wrap);
   hits.forEach((hit, h) => {
     // the next hit of this chord (or the next chord's, pushed an 8th early with Pushes)
@@ -1352,13 +1767,13 @@ export function bassLine(
         held.push({ t: b.t, until: s.end + push, n: up ? n + 12 : n, v: 82, first: false });
       }
     }
-    const raw = syncopate(style === 5 ? pump(held) : style === DOTTED ? onFigure(held, s, meter) : held, o, push !== 0, roll);
+    const raw = syncopate(bassFigure(held, s, style, o, meter), o, push !== 0, roll);
     return { notes: raw.map((r) => place(r.t, r.d ?? (r.until - r.t) * (raw.length > 1 ? lerp(0.55, 0.97, o.length ?? 0.5) : 0.95), r.n, r.v)), last: n };
   }
   if (m < 0.2) {
     const n = 36 + ((chord.root - 36 + 120) % 12);
     const held: RawBass[] = [{ t: s.t + push, until: s.end + push, n, v: 96, first: true }];
-    const raw = syncopate(style === 5 ? pump(held) : style === DOTTED ? onFigure(held, s, meter) : held, o, push !== 0, roll);
+    const raw = syncopate(bassFigure(held, s, style, o, meter), o, push !== 0, roll);
     return { notes: raw.map((r) => place(r.t, r.d ?? (r.until - r.t) * (raw.length > 1 ? lerp(0.55, 0.97, o.length ?? 0.5) : 0.95), r.n, r.v)), last: n };
   }
   const tones = QUALITY[chord.quality];
@@ -1453,8 +1868,8 @@ export function bassLine(
       raw.push({ t: until - PPQ / 2, until, n: g, v: v - 26, first: false, d: (PPQ / 2) * 0.6 });
     }
   });
-  // Eighths: the bass pumps 8ths of each note (the first of each a little louder); Dotted: it plays the figure
-  const pumped = style === 5 ? pump(raw) : style === DOTTED ? onFigure(raw, s, meter) : raw;
+  // the rhythm's figure (Eighths, Dotted, Off-beats, Comping, Sparse; the others as the line is)
+  const pumped = bassFigure(raw, s, style, o, meter);
   const notes = syncopate(pumped, o, push !== 0, roll).map((r) => {
     let v = r.v;
     if (o.vary) v += (hashRoll(o.seed + 7919, Math.round(r.t * 8), r.n, 5) - 0.5) * 2 * 12 * o.vary;
@@ -1464,19 +1879,58 @@ export function bassLine(
 }
 
 /**
- * The bass on Dotted: a note on each group's start (and where the chord comes in), each with the
- * pitch the line has there, so a root and fifth line plays root, root, fifth; skips are left out
+ * The bass line in a rhythm's figure: Eighths pumps 8ths of each note, Dotted, Comping and Sparse
+ * play their hits with the pitch the line has there, Off-beats bounces each beat to its octave on the &
  */
-function onFigure(raw: RawBass[], s: { t: number; end: number }, meter: Meter): RawBass[] {
+function bassFigure(raw: RawBass[], s: { t: number; end: number }, style: number, o: HarmonyOptions, meter: Meter): RawBass[] {
+  const seed = o.seed ?? 0;
+  if (style === 5) return pump(raw);
+  if (style === BASS_OFFBEATS) return offBeats(raw);
+  if (style === DOTTED) return onFigure(raw, figureStarts(s, meter));
+  // the chords' Comping figures (with the same seed, so a bass and chords on Comping hit together)
+  if (style === BASS_COMPING) return onFigure(raw, charlestonHits(s, meter, seed).map((h) => s.t + h.t));
+  if (style === BASS_SPARSE) {
+    // the bars' own hits (as the chords' Sparse), each ringing about a beat, longer with Length
+    const ring = PPQ * lerp(0.5, 2, o.length ?? 0.5);
+    const hits = sparseHits(s, meter, seed, false).map((h) => s.t + h.t);
+    return onFigure(raw, hits).map((r, i) => ({ ...r, v: i === 0 ? r.v : r.v - 4, d: Math.max(1, Math.min(r.until - r.t, ring) * 0.95) }));
+  }
+  return raw;
+}
+
+/**
+ * The line on a figure's hits (song ticks): a note on each (and where the chord comes in), each with
+ * the pitch the line has there, so a root and fifth line on Dotted plays root, root, fifth; skips are left out
+ */
+function onFigure(raw: RawBass[], starts: number[]): RawBass[] {
   const main = raw.filter((r) => r.d === undefined);
   if (!main.length) return raw;
   const first = main[0].t;
   const end = main[main.length - 1].until;
-  const ts = [first, ...figureStarts(s, meter).filter((t) => t > first + PPQ / 4 && t < end - PPQ / 4)];
+  const ts = [first, ...starts.filter((t) => t > first + PPQ / 4 && t < end - PPQ / 4)];
   return ts.map((t, i) => {
     const src = main.filter((r) => r.t <= t + 0.5).pop() ?? main[0];
     return { t, until: i + 1 < ts.length ? ts[i + 1] : end, n: src.n, v: i === 0 ? src.v : src.v - 6, first: i === 0 };
   });
+}
+
+/** Off-beats: each note on its beats, its octave on the &s (a little louder: the bounce), skips as they are */
+function offBeats(raw: RawBass[]): RawBass[] {
+  const out: RawBass[] = [];
+  for (const r of raw) {
+    if (r.d !== undefined) {
+      out.push(r);
+      continue;
+    }
+    // the low note and its octave, inside the bass's range (too high to go up: the beats an octave down)
+    const high = r.n + 12 <= BASS_HIGH ? r.n + 12 : r.n;
+    const low = high === r.n && r.n - 12 >= BASS_LOW ? r.n - 12 : r.n;
+    for (let t = r.t; t < r.until - PPQ / 4; t += PPQ / 2) {
+      const and = Math.abs(((t % PPQ) + PPQ) % PPQ - PPQ / 2) < 0.5;
+      out.push({ t, until: Math.min(r.until, t + PPQ / 2), n: and ? high : low, v: and ? r.v - 2 : t === r.t ? r.v : r.v - 8, first: r.first && t === r.t });
+    }
+  }
+  return out;
 }
 
 /** Each note as 8ths of its pitch up to the next note (skips stay as they are) */
@@ -1584,5 +2038,120 @@ export function harmonize(line: LineNote[], length: number, meter: Meter, o: Har
   }
   sp.forEach((s, i) => notes.push(...spanNotes(s.chord, voiced[i], s, p.segments, style, o, meter, length)));
   notes.sort((a, b) => a.t - b.t || a.n - b.n);
-  return { progression: p, notes, bass: tidyBass(bass, length), rhythm: RHYTHMS[style] };
+  // the pedal from each chord's notes as they come (a push before its span unwrapped), each chord's
+  // changes up to where the next chord's begin
+  let pedal: number[] | undefined;
+  if (o.sustain && sp.length) {
+    const per = sp.map((s, i) => spanPedal(spanNotes(s.chord, voiced[i], s, p.segments, style, o, meter, 0), s, o.sustain!, meter));
+    const changes: PedalChange[] = [];
+    per.forEach((cs, i) => {
+      const next = i + 1 < per.length ? per[i + 1] : per[0].map((c) => ({ ...c, t: c.t + length }));
+      const until = next.length ? next[0].t : Infinity;
+      changes.push(...cs.filter((c) => c.t < until));
+    });
+    pedal = pedalSeries(changes, length);
+  }
+  return { progression: p, notes, bass: tidyBass(bass, length), rhythm: RHYTHMS[style], ...(pedal ? { pedal } : {}) };
+}
+
+// ---------------------------------------------------------------- the sustain pedal
+
+/** The Sustain choices (HarmonyOptions.sustain) */
+export const SUSTAINS = ['Off', 'Chord', 'Beats', 'Accents', 'Strong beats'];
+
+/** A change of the sustain pedal (positions as the notes') */
+export interface PedalChange {
+  t: number;
+  down: boolean;
+}
+
+/** Lifted this long before a change (ticks): the dampers fall before the new notes */
+const PEDAL_LIFT = 0.5;
+/** Pressed again this long after it: the new notes are down, the old ones damped (syncopated pedalling) */
+const PEDAL_PRESS = 1;
+/** Note starts closer than this to a hit's first belong to it (a strum's or a roll's later voices) */
+const HIT_SPREAD = 5;
+
+/**
+ * The sustain pedal over a chord span, worked as a keyboard player in a band does, from the notes
+ * the span plays (a push before `span.t` included): changes in time order, lifted again before
+ * `span.end`. 1 Chord: down just after the chord comes in, up right before the next. 2 Beats:
+ * lifted and pressed again on every beat. 3 Accents: down on the loudest hits (and a bar's 1),
+ * which ring up to the next hit; the softer hits stay short. 4 Strong beats: down on the bar's 1
+ * and its middle, lifted on the other beats (dry backbeats in 4/4)
+ */
+export function spanPedal(notes: LineNote[], span: { t: number; end: number }, mode: number, meter: Meter): PedalChange[] {
+  if (!mode || !notes.length) return [];
+  const out: PedalChange[] = [];
+  const repedal = (b: number) => out.push({ t: b - PEDAL_LIFT, down: false }, { t: b + PEDAL_PRESS, down: true });
+  const lift = (b: number) => out.push({ t: b - PEDAL_LIFT, down: false });
+  const first = Math.min(...notes.map((n) => n.t));
+  const bar = barTicks(meter);
+  const inBar = (t: number) => ((t % bar) + bar) % bar;
+  if (mode === 1) repedal(first);
+  else if (mode === 3) {
+    // the hits: note starts grouped, each as loud as its loudest note
+    const hits: { t: number; v: number; size: number }[] = [];
+    for (const n of [...notes].sort((a, b) => a.t - b.t)) {
+      const h = hits[hits.length - 1];
+      if (h && n.t - h.t < HIT_SPREAD) {
+        h.v = Math.max(h.v, n.v);
+        h.size++;
+      } else hits.push({ t: n.t, v: n.v, size: 1 });
+    }
+    // a tension tone coming in on its own isn't a hit (it would lift under the chord), unless
+    // the chord is played a tone at a time (Broken)
+    const chordal = hits.filter((h) => h.size >= 2).length * 2 >= hits.length;
+    const real = chordal ? hits.filter((h) => h.size >= 2 || h === hits[0]) : hits;
+    const loudest = Math.max(...real.map((h) => h.v));
+    for (const h of real) {
+      const one = inBar(h.t) < 0.5 || bar - inBar(h.t) < 0.5;
+      if (h.v >= loudest - 6 || one) repedal(h.t);
+      else lift(h.t);
+    }
+  } else {
+    // on the beats (2) or only the strong ones (4); the chord's first hit counts as its first beat
+    const strong = strongOffsets(meter);
+    const isStrong = (t: number) => strong.some((o) => Math.abs(inBar(t) - o) < 0.5);
+    const offs = beatOffsets(meter);
+    if (mode === 2 || isStrong(span.t)) repedal(first);
+    else lift(first);
+    for (let b = Math.floor(span.t / bar); b * bar < span.end; b++) {
+      for (const o of offs) {
+        const t = b * bar + o;
+        if (t < Math.max(span.t, first) + PPQ / 4 || t > span.end - PPQ / 4) continue;
+        if (mode === 2 || isStrong(t)) repedal(t);
+        else lift(t);
+      }
+    }
+  }
+  lift(span.end);
+  return out;
+}
+
+/**
+ * A loop's pedal changes (in time order, positions before 0 or past its end wrapping round) as a
+ * gesture series: [0, value at its 1, t, value, …]; a change just before the end (EARLY) belongs to
+ * the next round's 1, as the loop player has it
+ */
+export function pedalSeries(changes: PedalChange[], length: number): number[] {
+  if (!changes.length) return [];
+  const at = changes
+    .map((c, i) => {
+      let t = ((c.t % length) + length) % length;
+      if (t > length - EARLY) t -= length;
+      return { t, v: c.down ? 127 : 0, i };
+    })
+    .sort((a, b) => a.t - b.t || a.i - b.i);
+  // at the 1: what the last change before it left (going round: the last of all)
+  const before = at.filter((c) => c.t <= 0);
+  const start = (before.length ? before[before.length - 1] : at[at.length - 1]).v;
+  const series = [0, start];
+  let last = start;
+  for (const c of at) {
+    if (c.t <= 0 || c.v === last) continue;
+    series.push(Math.round(c.t * 8) / 8, c.v);
+    last = c.v;
+  }
+  return series;
 }

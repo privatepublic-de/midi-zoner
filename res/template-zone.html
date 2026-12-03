@@ -3,7 +3,7 @@
     <div
       class="ch state enabled"
       data-action="${index}:zone_enabled"
-      title="Mute this zone ${zoneMuteKeyboardHint}"
+      title="Mute your keys for this zone: its sequence, held arp, loop and chords play on ${zoneMuteKeyboardHint}"
     >
       M
     </div>
@@ -58,6 +58,7 @@
       data-action="${index}:cc_toggle"
       title="Show this zone's controllers"
     ><span class="cc-long">Controllers</span><span class="cc-short">CC</span></div>
+    <div class="card-ends"></div>
     <input
       type="text"
       class="zone-label"
@@ -258,13 +259,7 @@
       </div>
     </div>
   </div>
-  <div class="mini-lane" title="What this zone plays: behind the playhead what it sent, ahead what comes (dashed: won't sound, e.g. Seq off or a step skipped by its condition). A waiting switch shows where it lands"><canvas></canvas><div class="card-follow"></div><div class="lane-status cb-status"></div></div>
-  <div class="card-takes" title="Takes: what you played, one per Start → Stop">
-    <a class="lightButton" data-ct="prev" title="An earlier take">‹</a><span class="ct-label"><span class="ct-name"></span><span class="ct-new">new</span></span><a class="lightButton" data-ct="next" title="A later take">›</a>
-    <canvas class="ct-preview"></canvas>
-    <a class="lightButton" data-ct="along"></a>
-    <a class="lightButton" data-ct="delete" title="Delete this take (⌘Z brings it back)">Delete</a>
-  </div>
+  <div class="mini-lane" title="What this zone plays: behind the playhead what it sent, ahead what comes (dashed: won't sound, e.g. Seq off or a step skipped by its condition). A waiting switch shows where it lands"><canvas></canvas><div class="card-follow"></div><div class="lane-status cb-status"></div><a class="lane-takes"></a></div>
   <div class="chords-sum"></div>
   <div class="card-folds">
     <a class="cf-fold cf-seq" data-action="${index}:zone_fold_seq" title="Show or hide the sequencer's steps (Seq switches it on/off)"><i class="material-icons">expand_more</i>Sequencer</a>
@@ -284,9 +279,10 @@
       <div class="drum-step-container">${drumLanes}</div>
     </div>
     <div class="seqtools">
-      <div class="action seq_drum_tracks" title="A melodic sequence or drum lanes">
+      <div class="action seq_drum_tracks" title="A melodic sequence, drum lanes or chord hints (on a zone chords or bass zones follow)">
         <span class="mode-notes" data-action="${index}:seq_mode_notes">Notes</span
-        ><span class="mode-drums" data-action="${index}:seq_mode_drums">Drums</span>
+        ><span class="mode-drums" data-action="${index}:seq_mode_drums">Drums</span
+        ><span class="mode-hints" data-action="${index}:seq_mode_hints" title="Chord hints: the steps aren’t played, each step’s notes name a chord (one note: its root) for the chords and bass zones following this zone, for the step’s length">Chord hints</span>
       </div>
       <div class="label dismiss-for-drumsequence">Steps</div>
       <div class="val dismiss-for-drumsequence">
@@ -929,7 +925,7 @@
   </div>
   <div class="settings">
     <div class="val label">Oct</div>
-    <div class="val octaves" title="Octave shift of what you play">
+    <div class="val octaves" title="Octave shift of what you play, on a chords or bass zone of its chords too">
       <a class="octselect" data-action="${index}:zone_octave:-3">−3</a>
       <a class="octselect" data-action="${index}:zone_octave:-2">−2</a>
       <a class="octselect" data-action="${index}:zone_octave:-1">−1</a>

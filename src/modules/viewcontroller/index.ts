@@ -23,12 +23,13 @@ import {
 } from './actions';
 import { closeCCEditor, initCCEditor, isCCEditorOpen, refreshCCEditor } from './cc-editor';
 import { initPianoRoll } from './piano-roll';
-import { initChords, chordsTick, chordsTransport, chordsPause, chordsPanic, chordsLineLoopChanged, chordsMenu, renderChordBlock, keepChords, alignToLine, updateChordChips, updateFollowRows, playChords, refreshChordsSheet } from './chords';
+import { drumNoteLearned, followersOf, initChords, chordsTick, chordsTransport, chordsPause, chordsPanic, chordsLineLoopChanged, chordsMenu, renderChordBlock, keepChords, alignToLine, updateChordChips, updateFollowRows, playChords, refreshChordsSheet } from './chords';
 import { initTrackView, isTrackView, setTrackView, followTrack, updateLoopChips, invalidateTrackView, beginTakeLoops } from './track-view';
 import { takeStore } from '../take-store';
 import { initMidiImport } from './midi-import';
 import { renderStepLocks } from './step-locks';
 import { isQuantizable, requestToggle, isPending, hasPendingToggles, takePendingToggles, markPending, setToggleBoundary } from './pending-toggles';
+import { initWaitChip, updateWaitChip } from './wait-chip';
 import { describeAction, labelForZone, zonePrefix, ARRANGEMENT_LETTERS } from './action-labels';
 import { Meter, DEFAULT_METER, METER_CHOICES, meterLabel, sameMeter, parseMeter, startsBeat } from '../meter';
 import { timeline, timelineMeter } from '../timeline';
@@ -325,9 +326,6 @@ function initController({
       undoHistory.endGesture(JSON.stringify(zones));
     }
   };
-  numberInputController.addInputElements(
-    DOM.all(`#midisettings input[type=number]`)
-  );
 
   document.addEventListener('input', (ev) => {
     const target = ev.target as HTMLElement;
@@ -400,17 +398,22 @@ function findTouchedNote(
 let landingToggles = false;
 
 /**
- * While the clock runs, a zone toggle waits for the next boundary (Setup → Switching → Zone switches)
- * when quantizing (the Quantize chip; Shift does the opposite). Pressing a waiting
- * toggle again cancels it.
+ * While the clock runs, a zone toggle waits for the next boundary (Setup → Switching → Zone switches;
+ * with "at once" it doesn't, Shift does the other). Pressing a waiting toggle again cancels it.
  */
 function waitsForBoundary(ev: MouseEvent, actionString: string): boolean {
   const [index, action] = actionString.split(':');
   const zone = zones.list[parseInt(index)];
   if (!zone || !isQuantizable(action) || landingToggles || !midiController.isClockRunning) return false;
-  if (!isPending(zone, action) && zones.toggleQuantOn === !!ev.shiftKey) return false;
+  if (!isPending(zone, action) && (zones.toggleQuantIndex !== 0) === !!ev.shiftKey) return false;
   requestToggle(zone, action);
   return true;
+}
+
+/** The waiting chip's ×: nothing waiting switches, neither zones nor A–D */
+function cancelWaiting(): void {
+  takePendingToggles();
+  if (zones.nextArrangementIndex !== zones.arrangementIndex) selectArrangement(zones.arrangementIndex);
 }
 
 /** The waiting toggles land, each one an undo step as if pressed now */
@@ -785,6 +788,7 @@ function contextHandler(ev: MouseEvent): void {
 
   DOM.empty(contextMenuElement);
   contextMenuElement.classList.toggle('cc-presets-menu', menuSpecification.startsWith('ccpresets:'));
+  contextMenuElement.classList.remove('takes-menu');
 
   function isEnabled(parts: string[]): boolean {
     if (parseInt(parts[0]) < 0) return true;
@@ -836,13 +840,15 @@ function contextHandler(ev: MouseEvent): void {
     if (parts[1] === 'zone_chords_play') {
       return parts[2] === 'bass'
         ? '<i class="material-icons">graphic_eq</i> Play bass'
-        : '<i class="material-icons">piano</i> Play chords';
+        : parts[2] === 'drums'
+          ? '<i class="material-icons">album</i> Play drums'
+          : '<i class="material-icons">piano</i> Play chords';
     }
     if (parts[1] === 'zone_chords_clear') {
       return '<i class="material-icons">delete_sweep</i> Clear chord loop';
     }
     if (parts[1] === 'zone_chords_stop') {
-      return `<i class="material-icons">piano_off</i> Stop playing ${zone?.chords?.part === 'bass' ? 'bass' : 'chords'}`;
+      return `<i class="material-icons">piano_off</i> Stop playing ${zone?.chords?.part ?? 'chords'}`;
     }
     if (parts[1] === 'seq_transpose') {
       const n = parseInt(parts[2]);
@@ -1045,12 +1051,13 @@ function addPlaceholder(): void {
     'beforeend',
     '<div class="zone addnewzone">' +
       (zones.list.length
-        ? // one segmented control; chords and bass once there is a zone to follow
+        ? // one segmented control; chords, bass and drums once there is a zone to follow
           '<div class="addzone"><span class="addzone-lbl">+ Add</span><div class="addzone-seg">' +
           '<a class="action" title="Add a zone">Zone</a>' +
           (zones.list.some((z) => !z.chords)
             ? '<a class="action" data-part="chords" title="Add a zone that plays chords to what another zone plays">Chords zone</a>' +
-              '<a class="action" data-part="bass" title="Add a zone that plays a bass line to what another zone plays">Bass zone</a>'
+              '<a class="action" data-part="bass" title="Add a zone that plays a bass line to what another zone plays">Bass zone</a>' +
+              '<a class="action" data-part="drums" title="Add a zone that plays drums on a drum machine to what another zone plays">Drums zone</a>'
             : '') +
           '</div></div>'
         : // an empty scene: the one thing to do, with a line on what a zone is
@@ -1372,9 +1379,6 @@ function appendZone(zone: ZoneType, index: number): void {
       resetHideOnLeaveTimeout();
     });
   });
-  numberInputController.addInputElements(
-    DOM.all(`#zone${index} input[type=number]`)
-  );
 }
 
 function renderMarkersForAllZones(): void {
@@ -1472,14 +1476,17 @@ function updateValuesForZone(index: number): void {
       zone.colorIndex
     );
     DOM.removeClass(zone.elements.actionElements!, 'selected');
-    DOM.switchClass(
-      zoneElement,
-      Zone.solocount > 0 && !zone.solo,
-      'soloed-out'
-    );
-    DOM.switchClass(zoneElement, !zone.enabled, 'disabled');
-    const zoneIsEnabled = zone.enabled && (!foldSoloedOut || Zone.solocount === 0 || zone.solo);
-    DOM.switchClass(zoneElement, !zoneIsEnabled, 'disabled');
+    // Mute and solo are for your keys: a zone they shut out that still plays by itself
+    // (sequence, held arp, loop, chords) looks as playing with its keyboard marked off
+    // ('keys-off'); only a zone that is then silent dims ('soloed-out') or folds ('disabled')
+    const soloedOut = Zone.solocount > 0 && !zone.solo;
+    const keysOff = !zone.enabled || soloedOut;
+    const silent = keysOff && !zone.playsByItself;
+    DOM.switchClass(zoneElement, keysOff && !silent, 'keys-off');
+    DOM.switchClass(zoneElement, silent && soloedOut, 'soloed-out');
+    DOM.switchClass(zoneElement, silent && (!zone.enabled || foldSoloedOut), 'disabled');
+    // the keyboard strip is drawn as outlines while your keys don't reach the zone
+    if (zone.keysDrawnOff !== keysOff) zone.requestRender();
     DOM.switchClass(zoneElement, zone.show_cc, 'show-cc');
     // cards: the folds under the takes rows show the panels (switching Seq or Arp moves nothing)
     DOM.switchClass(zoneElement, zone.show_seq_panel, 'fold-seq');
@@ -1492,7 +1499,11 @@ function updateValuesForZone(index: number): void {
     const setText = (el: Element | null, text: string): void => {
       if (el && el.textContent !== text) el.textContent = text;
     };
-    const seqText = sequence.isDrumSequence ? `${sequence.length} steps · ${sequence.drumLanes} lanes` : `${sequence.length} steps`;
+    const hints = sequence.chordHints && !sequence.isDrumSequence;
+    const seqText = sequence.isDrumSequence ? `${sequence.length} steps · ${sequence.drumLanes} lanes` : hints ? `${sequence.length} steps · hints` : `${sequence.length} steps`;
+    // Chord hints: offered on a zone others follow (or one that has them on)
+    DOM.switchClass(zoneElement, hints, 'seq-hints');
+    DOM.switchClass(zoneElement, !zone.chords && followersOf(zone).length > 0, 'followed-line');
     setText(zoneElement.querySelector('.channels > .showseq .sw-extra'), seqText);
     setText(zoneElement.querySelector('.seq > .panel-head .ph-extra'), sequence.active ? seqText : seqText + ' · off');
     const dirs = zoneElement.querySelector<HTMLSelectElement>('select.arp_direction');
@@ -1789,6 +1800,7 @@ function updateValuesForZone(index: number): void {
     DOM.switchClass(zoneElement, !!zone.chords, 'chords-zone');
     DOM.switchClass(zoneElement, !!zone.chords && zone.chordsOn, 'chords-on');
     DOM.switchClass(zoneElement, zone.chords?.part === 'bass', 'chords-bass');
+    DOM.switchClass(zoneElement, zone.chords?.part === 'drums', 'chords-drums');
     if (zone.chords) {
       renderChordBlock(zone);
       updateChordChips();
@@ -2135,6 +2147,9 @@ export {
   toggleZoneSolo,
   applyPendingToggles,
   hasPendingToggles,
+  cancelWaiting,
+  initWaitChip,
+  updateWaitChip,
   loopZone,
   landLoops,
   finishLoops,
@@ -2143,6 +2158,7 @@ export {
   chordsPause,
   chordsPanic,
   playChords,
+  drumNoteLearned,
   setToggleBoundary,
   selectArrangement,
   switchZonesToArrangement,
