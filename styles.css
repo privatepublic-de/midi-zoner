@@ -2139,7 +2139,7 @@ body:not(.track-view):not(.minimized) #zones > .zone:not(.chords-zone) > .channe
    pick from mocks: the switches, the lane and the folds had a row each and made every card tall,
    also the zones without any of it): what you press while playing, the switches, the folds.
      Oct − 0 +  Pedal  [Seq ›] [Arp ›] [Loop ›]  Hold      › Controllers  › Thru
-   (a chords zone: [Chords Am] [Loop ›] Edit) */
+   (a chords zone: [Chords Am ›] [Loop ›]) */
 body:not(.track-view):not(.minimized) #zones > .zone > .channels {
   --hdr-col1: 210px;
   --hdr-col3: 80px;
@@ -2228,7 +2228,7 @@ body:not(.track-view):not(.minimized) #zones > .zone > .channels {
   /* Dub joins it once there is a loop, the › after it */
   > .loopgroup > .ch.showloop { border-radius: 0; }
   /* › opens the switch's panel; Loop's is a button of its own joined to it (it lights apart) */
-  > .ch:is(.showseq, .showarp) { padding-right: 0; gap: 6px; }
+  > .ch:is(.showseq, .showarp, .showchords) { padding-right: 0; gap: 6px; }
   > .ch > .sw-open { margin-left: -5px; }
   > .ch > .sw-open,
   > .loopgroup > .sw-takes {
@@ -2243,6 +2243,8 @@ body:not(.track-view):not(.minimized) #zones > .zone > .channels {
     > .material-icons { font-size: 16px; transform: rotate(-90deg); transition: transform 150ms; }
     &:hover { color: var(--text-base-color); }
   }
+  /* after the chord's fixed slot: set apart by a line, as Loop's › */
+  > .ch.showchords > .sw-open { width: 21px; margin-left: 0; border-left: 1px solid var(--slate-line); }
   > .loopgroup > .ch.showloopsw { border-top-right-radius: 0; border-bottom-right-radius: 0; }
   > .loopgroup > .sw-takes {
     box-sizing: border-box;
@@ -2258,8 +2260,14 @@ body:not(.track-view):not(.minimized) #zones > .zone > .channels {
   }
 }
 body:not(.track-view):not(.minimized) #zones > .zone.fold-seq > .channels > .showseq > .sw-open > .material-icons,
-body:not(.track-view):not(.minimized) #zones > .zone.fold-arp > .channels > .showarp > .sw-open > .material-icons {
+body:not(.track-view):not(.minimized) #zones > .zone.fold-arp > .channels > .showarp > .sw-open > .material-icons,
+body:not(.track-view):not(.minimized) #zones > .zone.fold-chords > .channels > .showchords > .sw-open > .material-icons {
   transform: none;
+}
+/* following no zone: ⚠ in the ›'s place, it opens the sheet, where the zone is chosen */
+body:not(.track-view):not(.minimized) #zones > .zone.no-line > .channels > .showchords > .sw-open {
+  > .material-icons { display: none; }
+  &::before { content: '⚠'; font-size: 12px; color: var(--text-base-color); }
 }
 
 /* =============================================================
@@ -8264,22 +8272,52 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
 body.minimized .chords-block {
   display: none !important;
 }
-/* the cards: only Edit instead of the block, it opens the Chords sheet */
-body:not(.track-view) #zones > .zone > .chords-block {
+/* the cards: the block is the panel the switch's › opens (Dec 28, the user's pick from mocks), with
+   what you reach for while playing: Style, Rhythm / Beat, Other chords and the two pads; All
+   settings opens the Chords sheet with the rest */
+body:not(.track-view) #zones > .zone:is(:not(.fold-chords), :not(.chords-zone), .no-line) > .chords-block {
   display: none !important;
 }
-.chords-sum {
+.chords-block .cb-all {
   display: none;
 }
-body:not(.track-view):not(.minimized) #zones > .zone.chords-zone:not(.disabled) > .chords-sum {
-  display: flex;
-  align-items: center;
-}
-.chords-sum .cs-edit {
-  color: var(--slate-dim);
-  cursor: pointer;
-  white-space: nowrap;
-  &:hover { color: var(--text-base-color); }
+body:not(.track-view):not(.minimized) #zones > .zone.fold-chords.chords-zone > .chords-block {
+  display: block;
+  > .cb-top {
+    gap: 8px;
+    padding: 0 0 8px;
+    border-bottom: none;
+    > :is(.cb-what, .cb-follows, .cb-reset, .cb-status, .label:not(.cb-gap)),
+    > .cb-actions > :not(.cb-another) {
+      display: none;
+    }
+    .cb-gap { margin-left: 0; }
+    .cb-actions { margin-left: auto; padding-left: 0; }
+    .cb-all { display: block; }
+    :is(.cb-all, .cb-another) {
+      vertical-align: middle;
+      height: 22px;
+      margin: 0;
+      padding: 0 9px;
+      box-sizing: border-box;
+      font: inherit;
+      font-size: 13px;
+      line-height: 20px;
+      color: var(--text-base-color);
+      background: var(--slate-raise);
+      border: 1px solid var(--slate-line);
+      border-radius: var(--radius);
+      box-shadow: none;
+      cursor: pointer;
+    }
+  }
+  > .cb-pads {
+    gap: 12px;
+    padding: 0;
+    > .cb-padbox { flex: 1 1 0; }
+    .cb-pad { width: auto; }
+  }
+  > :is(.cb-more, .cb-foot) { display: none; }
 }
 /* the Chords sheet: a panel over the cards, one size for every zone and setting (the largest
    layout, a chords zone choosing the chords: the pads stacked and both More columns, 1013 × 389;
@@ -8560,7 +8598,7 @@ body:not(.track-view):not(.minimized) #zones > .zone:not(.disabled) > .card-fold
 body:not(.track-view):not(.minimized) #zones > .zone {
   gap: 7px 6px;
   padding-bottom: 9px;
-  > :is(.channels, .mini-lane, .card-folds, .chords-sum) {
+  > :is(.channels, .mini-lane, .card-folds) {
     margin-top: 0;
     margin-bottom: 0;
   }
@@ -8606,7 +8644,7 @@ body:not(.track-view):not(.minimized) #zones > .zone:not(.addnewzone, .placehold
   align-content: flex-start;
   column-gap: 6px;
   > .channels { display: contents; }
-  > :not(.channels, .settings, .chords-sum, .card-folds, .zonenumber) { flex: 0 0 100%; min-width: 0; }
+  > :not(.channels, .settings, .card-folds, .zonenumber) { flex: 0 0 100%; min-width: 0; }
   > .rangeholder { order: 3; }
   > .settings {
     display: contents;
@@ -8624,7 +8662,6 @@ body:not(.track-view):not(.minimized) #zones > .zone:not(.addnewzone, .placehold
   }
   &.arp-enabled > .channels > .ch.showarp { border-top-right-radius: 0; border-bottom-right-radius: 0; }
   &.soloed-out:not(.disabled) > .settings > * { opacity: 0.3; }
-  > .chords-sum { order: 7; flex: none; }
   /* takes what's left of the row and never wraps to one of its own */
   > .card-folds { order: 9; flex: 1 1 0; min-width: 0; }
   > .mini-lane { order: 18; }
@@ -8641,13 +8678,14 @@ body:not(.track-view):not(.minimized) #zones > .zone:not(.addnewzone, .placehold
   &:is(.disabled, .soloed-out) > .zonenumber { color: var(--slate-dim); }
   > .channels > .zone-label { padding-right: 24px; }
   > .seq { order: 14; }
-  > .arp-settings-block { order: 15; }
+  > :is(.arp-settings-block, .chords-block) { order: 15; }
   > .ccpots { order: 16; }
   > .thru-panel { order: 17; }
   /* an open panel: a frame of its own, darker than the card. No heading (Dec 28, the user's ask): the switch's or fold's › above opens
      and closes it */
   &.fold-seq > .seq,
   &.fold-arp > .arp-settings-block,
+  &.fold-chords > .chords-block,
   &.show-cc > .ccpots,
   &.fold-thru > .thru-panel {
     position: relative;

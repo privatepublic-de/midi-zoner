@@ -146,6 +146,7 @@ interface ControllerInitParams {
 const VIEW_ONLY_ACTIONS = new Set([
   'zone_fold_seq',
   'zone_fold_arp',
+  'zone_fold_chords',
   'zone_fold_thru',
   'cc_toggle',
   'iorouting_toggle',
@@ -1505,7 +1506,9 @@ function updateValuesForZone(index: number): void {
     else if (sequence.hasSelection && !zone.elements.stepInfoHost && !document.body.classList.contains('track-view')) stepsEdited.add(zone.id);
     if (zone.elements.sequencerElement) DOM.switchClass(zone.elements.sequencerElement, stepsEdited.has(zone.id), 'steps-edited');
     DOM.switchClass(zoneElement, arpShown, 'fold-arp');
-    DOM.switchClass(zoneElement, folded && (seqShown || arpShown), 'silent-open');
+    const chordsShown = !!zone.chords && panelShown(zone, 'chords', folded);
+    DOM.switchClass(zoneElement, chordsShown, 'fold-chords');
+    DOM.switchClass(zoneElement, folded && (seqShown || arpShown || chordsShown), 'silent-open');
     DOM.switchClass(zoneElement, zone.show_thru_panel, 'fold-thru');
     markBeats(zone, zoneElement as HTMLElement);
     const setText = (el: Element | null, text: string): void => {

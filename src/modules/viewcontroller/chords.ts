@@ -5,8 +5,8 @@
  * the chords (Loop chip on a chords zone without a loop, or when the line zone closes a loop),
  * and remembers them (`Zone.chordPlan`) for its chord names and for redoing it when a setting
  * changes. The block (`.chords-block` in the zone template) holds Follows, Style, Rhythm, two
- * pads, More and the actions; in the track view it is the dock's Chords tab. In the cards a
- * zone shows only a summary row (`.chords-sum`), its Edit opens the Chords sheet
+ * pads, More and the actions; in the track view it is the dock's Chords tab. In the cards the
+ * switch's › shows it as a panel with Style, Rhythm and the pads; All settings opens the Chords sheet
  * (`#chordsSheet`), which draws a block of its own for the zone it shows, with the line's chords
  * and bass zones as chips in its header.
  */
@@ -1325,6 +1325,7 @@ function blockHTML(zone: Zone): string {
       <select class="cb-rhythm-sel" tabindex="-1" title="${part === 'bass' ? 'How the bass plays its line' : 'How the chords hit'}">${rhythmOptions(part)}</select>`
       }
       ${actions}
+      <button class="cb-all" tabindex="-1" title="All ${part} settings: opens the Chords sheet">All settings</button>
       <span class="cb-status"></span>
     </div>
     <div class="cb-pads">${pads}</div>
@@ -1444,11 +1445,7 @@ function makeLoopsWith(line: Zone, which: Zone[], label: string, change: () => v
   });
 }
 
-// ------------------------------------------------------------------------------ cards: summary row and sheet
-
-function summaryOf(zone: Zone): HTMLElement | null {
-  return zone.elements?.zoneElement?.querySelector<HTMLElement>('.chords-sum') ?? null;
-}
+// ------------------------------------------------------------------------------ cards: panel and sheet
 
 /** Tooltips of the Rhythm dropdown's entries, per part */
 const RHYTHM_TITLES: Record<ChordPart, Partial<Record<number, string>>> = {
@@ -1479,23 +1476,24 @@ function rhythmOptions(part: ChordPart): string {
 }
 
 /**
- * The card's way into the Chords sheet: "Edit" in its row (⚠ while it follows no zone); style,
- * rhythm and the zone it follows are in its tooltip (Dec 28: the row of its own made cards tall)
+ * The card's › on the switch: opens the panel below (⚠ while it follows no zone: opens the sheet,
+ * where the zone is chosen); style, rhythm and the zone it follows are in its tooltip
  */
 function renderSummary(zone: Zone): void {
-  const el = summaryOf(zone);
-  if (!el || !zone.chords) return;
+  const card = zone.elements?.zoneElement;
+  const el = card?.querySelector<HTMLElement>('.showchords > .sw-open');
+  if (!card || !el || !zone.chords) return;
   const part = zone.chords.part;
   const line = lineZoneOf(zone);
+  card.classList.toggle('no-line', !line);
   const s = zone.chordSet;
   const st = styleById(s.style);
   const style = st ? `${st.name}${differsFromStyle(s, part) ? ' •' : ''}` : '';
   const rhythm = part === 'chords' ? RHYTHMS[s.rhythm] : part === 'drums' ? BEATS[s.beat] : '';
   const from = line ? `from ${lineLabel(line)}` : zone.chords.follows ? 'the zone it follows is missing' : 'follows no zone yet';
-  const title = `Edit ${part}: ${[style, rhythm, from].filter((x) => x).join(', ')}`;
-  if (el.title === title) return;
-  el.title = title;
-  el.innerHTML = `<a class="cs-edit">${line ? '' : '⚠ '}Edit</a>`;
+  const now = [style, rhythm, from].filter((x) => x).join(', ');
+  const title = line ? `Show or hide the ${part} settings (${now})` : `Choose the zone the ${part} follow${part === 'bass' ? 's' : ''} (${now})`;
+  if (el.title !== title) el.title = title;
 }
 
 let sheet: HTMLElement | null = null;
@@ -1714,14 +1712,6 @@ function initBlockEvents(): void {
       setSettings(zone, { [k]: MIDDLE[k] ?? 0.5 } as Partial<ChordSettings>);
     }
   });
-  // the card's Edit
-  document.addEventListener('click', (ev) => {
-    const t = ev.target as HTMLElement;
-    if (!t.closest?.('.chords-sum')) return;
-    const zone = zoneOfEl(t);
-    if (!zone?.chords) return;
-    if (t.closest('.cs-edit')) openChordsSheet(zone);
-  });
   // the bottom bar: Clear, Finish / Open end / Play on for all of a line's chords, bass and drums zones
   document.addEventListener('click', (ev) => {
     const t = ev.target as HTMLElement;
@@ -1790,6 +1780,11 @@ function initBlockEvents(): void {
     if (fin) {
       const line = lineZoneOf(zone);
       if (line) finishLine(line, fin.dataset.end as 'closed' | 'open' | 'on');
+      return;
+    }
+    // the card's panel: everything else is in the sheet
+    if (t.closest('.cb-all')) {
+      openChordsSheet(zone);
       return;
     }
     if (t.closest('.cb-another')) {

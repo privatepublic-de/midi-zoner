@@ -583,10 +583,16 @@ const SHOTS = {
     );
   },
   async 'chords-sheet'() {
-    await click(`${zoneSel(1)} .cs-edit`);
+    // › shows the card's panel, its All settings opens the sheet
+    const fold = `${zoneSel(1)} .showchords .sw-open`;
+    await click(fold);
+    await wait(300);
+    await click(`${zoneSel(1)} .cb-all`);
     await wait(700);
     await capture('chords-sheet');
     await key('Escape');
+    await wait(200);
+    await click(fold);
   },
   async 'add-control'() {
     await tall(async () => {

@@ -23,7 +23,7 @@
       class="ch showchords"
       data-action="${index}:zone_chords_on"
       title="Chords on/off"
-    ><span class="chc-part">Chords</span><span class="chc-now">–</span></div>
+    ><span class="chc-part">Chords</span><span class="chc-now">–</span><a class="sw-open" data-action="${index}:zone_fold_chords"><i class="material-icons">expand_more</i></a></div>
     <div class="chordnow" title="The chord playing now">–</div>
     <div
       class="ch showarp arp_enabled"
@@ -252,7 +252,6 @@
     </div>
   </div>
   <div class="mini-lane" title="What comes: the loop, the sequence or the take playing along, a chords zone's chords (dashed or dim: won't sound, e.g. Seq off or a step skipped by its condition). A waiting switch shows where it lands"><canvas></canvas></div>
-  <div class="chords-sum"></div>
   <div class="card-folds">
     <a class="cf-fold cf-cc" data-action="${index}:cc_toggle" title="Show or hide this zone's controllers"><span class="cf-name">Controllers</span><i class="material-icons">expand_more</i></a>
     <a class="cf-fold cf-thru" data-action="${index}:zone_fold_thru" title="Thru, velocity, program: show or hide what passes from your keyboard to the device, how hard notes play, and its program">Thru<span class="thru-dot" title="Thru differs from a new zone's settings"></span><span class="program-num" title="The program sent to the device"></span><i class="material-icons">expand_more</i></a>

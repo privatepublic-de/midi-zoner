@@ -4,7 +4,7 @@ import { ActionContext, ActionHelpers, ActionMap } from '../types';
 import { ipcRenderer } from 'electron';
 import { MpeMode, sanitizeBendRange, sanitizePressureFrom, zoneInputClaims } from '../../zone/mpe';
 import { ARRANGEMENT_LETTERS, labelForZone } from '../action-labels';
-import { playChords, stopChords, toggleChords, alignToLine } from '../chords';
+import { playChords, stopChords, toggleChords, alignToLine, lineZoneOf, openChordsSheet } from '../chords';
 import { importMidiFile } from '../midi-import';
 import { togglePanel } from '../silent-panels';
 
@@ -260,6 +260,16 @@ export function createZoneActions(
     },
     zone_fold_arp: () => {
       togglePanel(zone, 'arp');
+      updateValuesForZone(zoneindex);
+      triggerSave();
+    },
+    // a chords, bass or drums zone's main settings; following no zone (⚠): the sheet, to choose one
+    zone_fold_chords: () => {
+      if (!lineZoneOf(zone)) {
+        openChordsSheet(zone);
+        return;
+      }
+      togglePanel(zone, 'chords');
       updateValuesForZone(zoneindex);
       triggerSave();
     },

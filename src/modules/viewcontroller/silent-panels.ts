@@ -1,16 +1,16 @@
 import type { Zone } from '../zone/zone-class';
 
-type Panel = 'seq' | 'arp';
+type Panel = 'seq' | 'arp' | 'chords';
 
 /**
  * Cards: a silent card (muted or silenced by solo, nothing playing by itself) folds its panels
- * away. The › of its Seq and Arp opens one all the same, e.g. to set up an arp before bringing the
+ * away. The › of its Seq, Arp or Chords opens one all the same, e.g. to set up an arp before bringing the
  * zone in; the next time the card falls silent it folds again. Kept by zone id, so an undo, which
  * replaces the zone objects, doesn't close it. Not saved
  */
 const opened = new Set<string>();
 
-const flagOf = (panel: Panel) => (panel === 'seq' ? 'show_seq_panel' : 'show_arp_panel');
+const flagOf = (panel: Panel) => (`show_${panel}_panel` as const);
 
 /** Whether the card shows this panel; `folded`: the card is silent and folded */
 export function panelShown(zone: Zone, panel: Panel, folded: boolean): boolean {
