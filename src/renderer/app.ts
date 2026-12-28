@@ -669,13 +669,48 @@ document.addEventListener('DOMContentLoaded', function () {
       extBadge.textContent = select_in_clock.selectedOptions[0]?.text || 'External clock';
     }
   }
-  /** Start from any internal transport control: with Count-in on, the clock counts in first */
+  /**
+   * Start from any transport control: with Count-in on, the internal clock counts in first.
+   * An external clock's device gets the Start and leads (midi.startClock()).
+   */
   function startTransport(): void {
     timelineMeter(activeMeter());
+    if (midi.isExternalClock) {
+      if (!midi.startsClockSource) {
+        view.toast(`Press Start on ${esc(clockSourceName())}: it leads the clock (Setup → Start / Stop)`);
+        return;
+      }
+      midi.startClock();
+      return showStartSent();
+    }
     const ticks = metronomeSettings.countIn ? metronomeSettings.countInBars * barTicks(activeMeter()) : 0;
     resetMetronome();
     midi.startClock(ticks);
     if (midi.isCountingIn) showCountIn(-ticks);
+  }
+  function clockSourceName(): string {
+    return midi.knownPorts[midi.deviceIdInClock ?? '']?.name || 'the external clock';
+  }
+  /** Setup's Start / Stop switch: for an external clock only, each device has its own */
+  function showClockTransport(): void {
+    const external = midi.isExternalClock;
+    const box = DOM.get('#clockTransport') as HTMLInputElement;
+    box.disabled = !external;
+    box.checked = !external || midi.startsClockSource;
+    const field = DOM.get('#clockTransportField') as HTMLElement;
+    field.classList.toggle('disabled', !external);
+    field.title = external
+      ? `On: Start and Stop here start and stop ${clockSourceName()} too. Off: they aren't sent, press Start on the device (for devices that lose time when started over MIDI, such as a Bento)`
+      : 'For an external clock: whether Start and Stop here also start and stop its device';
+  }
+  /** Start sent to an external clock that hasn't begun yet: the Start button says Wait (a press cancels) */
+  function showStartSent(): void {
+    startClockButton.classList.toggle('start-sent', midi.isStartSent);
+  }
+  /** Start button, Space, the panels' Play and Mackie Play / Stop */
+  function stopTransport(): void {
+    midi.stopClock();
+    showStartSent();
   }
   let countingIn = false;
   /** The Start button counts the beats of the count-in (null: not counting in) */
@@ -688,6 +723,8 @@ document.addEventListener('DOMContentLoaded', function () {
   function updateBpmInput(): void {
     updateSetupSummary();
     setMetronomeClockExternal(midi.deviceIdInClock != MIDI.INTERNAL_PORT_ID);
+    showStartSent();
+    showClockTransport();
     if (midi.deviceIdInClock == MIDI.INTERNAL_PORT_ID) {
       DOM.addClass('.clocksettings', 'isInternal');
       DOM.removeClass('.clocksettings', 'isExternal');
@@ -1225,13 +1262,11 @@ document.addEventListener('DOMContentLoaded', function () {
           data[2] > 0
         ) {
           const note = data[1];
-          // Transport (internal clock only)
-          if (midi.deviceIdInClock === MIDI.INTERNAL_PORT_ID) {
-            if (note === 94 && !midi.isClockRunning && !midi.isCountingIn) {
-              startTransport();
-            } else if (note === 93 && (midi.isClockRunning || midi.isCountingIn)) {
-              midi.stopClock();
-            }
+          // Transport; an external clock's device gets a Stop in any case: it may be playing without us
+          if (note === 94 && !midi.isClockRunning && !midi.isCountingIn && !midi.isStartSent) {
+            startTransport();
+          } else if (note === 93 && (midi.isClockRunning || midi.isCountingIn || midi.isExternalClock)) {
+            stopTransport();
           }
           // Channel strip (zones 0–7)
           const zoneIndex = note % 8;
@@ -1411,6 +1446,7 @@ document.addEventListener('DOMContentLoaded', function () {
       // after a count-in the first beats are already scheduled
       if (!countingIn) resetMetronome();
       showCountIn(null);
+      showStartSent();
       if (started) {
         zones.list.forEach((z) => z.started());
         startClockButton.classList.add('selected');
@@ -1595,14 +1631,16 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         startClockButton.addEventListener('click', () => {
           // transportHandler updates the button, zones and Mackie LEDs
-          if (midi.deviceIdInClock === MIDI.INTERNAL_PORT_ID) {
-            if (midi.isClockRunning || midi.isCountingIn) {
-              midi.stopClock();
-            } else {
-              startTransport();
-            }
+          if (midi.isClockRunning || midi.isCountingIn || midi.isStartSent) {
+            stopTransport();
+          } else {
+            startTransport();
           }
         });
+        midi.noClockHandler = () => {
+          showStartSent();
+          view.toast(`Not started: no clock from ${esc(clockSourceName())}`, { warning: true });
+        };
         let bpmDebounceTimer: ReturnType<typeof setTimeout> | null = null;
         const commitBpmGesture = (): void => {
           if (bpmDebounceTimer) { clearTimeout(bpmDebounceTimer); bpmDebounceTimer = null; }
@@ -1829,6 +1867,10 @@ document.addEventListener('DOMContentLoaded', function () {
     midi.selectDevices(inClockId);
     updateBpmInput();
     refreshPortLists();
+  });
+  DOM.on('#clockTransport', 'change', (ev) => {
+    midi.startsClockSource = (ev.target as HTMLInputElement).checked;
+    showClockTransport();
   });
   select_mackie.addEventListener('change', () => {
     const portId = (select_mackie.querySelector('option:checked') as HTMLOptionElement).value;

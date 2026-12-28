@@ -459,7 +459,7 @@ option {
   visibility: visible;
 }
 
-#midisettings .isExternal .internal:not(#startClockButton) {
+#midisettings .isExternal .internal {
   visibility: visible;
 }
 
@@ -851,8 +851,22 @@ body.minimized #midisettings > :is(.global-resets, #arrangementSelector, .transp
   content: 'Count ' attr(data-count);
 }
 
+/* Start sent to an external clock, which hasn't begun yet; a click cancels it */
+#midisettings #startClockButton.start-sent {
+  background-color: color-mix(in srgb, var(--live) 14%, var(--bg-topbar-button));
+  color: var(--brighter-4);
+}
+
+#startClockButton.start-sent::before {
+  content: 'stop';
+}
+
+#startClockButton.start-sent::after {
+  content: 'Wait';
+}
+
 /* wide enough for "Count 3", so nothing moves when it counts in */
-#midisettings .isInternal #startClockButton {
+#midisettings #startClockButton {
   width: auto;
   min-width: 78px;
   box-sizing: border-box;
@@ -1128,7 +1142,7 @@ body.minimized #waitChip {
 }
 
 /* =============================================================
-   EXTERNAL CLOCK: the clock port name replaces the Start button
+   EXTERNAL CLOCK: the clock port's name shows beside Start and Click
    ============================================================= */
 
 .transport .ext-badge {
@@ -1147,12 +1161,13 @@ body.minimized #waitChip {
   color: var(--brighter-4);
 }
 
-#midisettings .isExternal #startClockButton {
-  display: none;
-}
-
 #midisettings .isExternal .ext-badge {
   display: inline-block;
+}
+
+/* beside Start there's room for the start of the name in the mini view's 420px */
+body.minimized .transport .ext-badge {
+  max-width: 60px;
 }
 
 /* =============================================================
@@ -5219,7 +5234,7 @@ body.running .drumSequencer .lane-expand-toggle {
   text-overflow: ellipsis;
 }
 
-/* Play / stop mirrors the toolbar's Start button; hidden while an external clock leads */
+/* Play / stop mirrors the toolbar's Start button */
 .es-play::before {
   content: 'play_arrow';
   font-family: 'Material Icons';
@@ -5241,10 +5256,6 @@ body.running .es-play::after {
 }
 body.running :is(#ccEditor, #pianoRollOverlay, #chordsSheet) .es-bar .es-play {
   background-color: color-mix(in srgb, var(--live) 30%, var(--slate-raise));
-}
-body:has(.clocksettings.isExternal) .es-play,
-body:has(.clocksettings.isExternal) .es-play + .es-sep {
-  display: none;
 }
 
 /* Done is the one outlined control: the way back, edits are already applied */

@@ -38,7 +38,7 @@
         <div
           id="startClockButton"
           class="toggle internal"
-          title="Start or stop the clock: sequences, arps and loops play, every zone you play records a take (Space)"
+          title="Start or stop the clock: sequences, arps and loops play, every zone you play records a take. With an external clock its device gets Start and Stop too (Space)"
         ></div>
         <a
           id="metroClick"
@@ -54,7 +54,7 @@
         >
         <div
           class="ext-badge"
-          title="Following an external clock: tempo, Start and Stop come from this input. Click to choose the clock source"
+          title="Following an external clock: its tempo, Start and Stop. Click to choose the clock source"
         >
           External clock
         </div>
@@ -125,6 +125,15 @@
               <select id="midiClockInDeviceId" tabindex="-1" title="Where the clock comes from: internal, or a MIDI input">
                 <option>(No devices)</option>
               </select>
+            </div>
+          </div>
+          <div class="drawer-row" id="clockTransportField">
+            <span class="drawer-label">Start / Stop</span>
+            <div class="drawer-val">
+              <label class="tb-label check">
+                <input type="checkbox" id="clockTransport" checked tabindex="-1" />
+                <span class="material-icons sel">check_box</span><span class="material-icons unsel">check_box_outline_blank</span> Sent to the clock's device
+              </label>
             </div>
           </div>
           <div class="drawer-row">
@@ -776,8 +785,8 @@
       <div class="mckhelp-body">
         <div class="mckhelp-section">
           <div class="mckhelp-heading">Transport</div>
-          <div class="mckhelp-row"><span class="mckhelp-ctrl">Play</span><span class="mckhelp-action">Start internal clock</span></div>
-          <div class="mckhelp-row"><span class="mckhelp-ctrl">Stop</span><span class="mckhelp-action">Stop internal clock</span></div>
+          <div class="mckhelp-row"><span class="mckhelp-ctrl">Play</span><span class="mckhelp-action">Start the clock (an external clock: its device too)</span></div>
+          <div class="mckhelp-row"><span class="mckhelp-ctrl">Stop</span><span class="mckhelp-action">Stop the clock (an external clock: its device too)</span></div>
           <div class="mckhelp-row"><span class="mckhelp-ctrl">Jog</span><span class="mckhelp-action">BPM ±1 / ±2 / ±5 — internal clock only</span></div>
           <div class="mckhelp-row"><span class="mckhelp-ctrl">Rec</span><span class="mckhelp-action">Record, close or overdub the loop of the zone picked with Select (its light: recording; flashing: waiting for the 1)</span></div>
         </div>
