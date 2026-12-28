@@ -651,7 +651,7 @@ function leaderOf(zone: Zone): Zone | null {
 
 /**
  * Finish, Open end and Play on, for the block's actions (all, hidden: `showEnds()` shows them) and a
- * followed zone's mini lane (only those `shown`); `cls`: their look, `who`: the zones they end
+ * bottom bar (only those `shown`); `cls`: their look, `who`: the zones they end
  */
 function endsHtml(cls: string, shown?: 'finish' | 'playon', who = 'every chords, bass and drums zone following the same zone'): string {
   const all = [
@@ -705,7 +705,7 @@ function finishLine(line: Zone, end: 'closed' | 'open' | 'on'): void {
     );
   }
   fs.forEach((z) => showStatus(z));
-  updateFollowRows();
+  updateLineBar();
 }
 
 /** The status line of a chords zone's block: what it does now, in words, and a dot (live, loop, waiting) */
@@ -790,25 +790,18 @@ function showStatus(zone: Zone): void {
     if (!sheetEnds.childElementCount) sheetEnds.innerHTML = endsHtml('es-button');
     showEnds(sheetEnds, lineZoneOf(zone));
   }
-  // the block's status (sheet, dock) and, on the card, a plate at the bottom right of the mini lane
-  const lane = zone.elements?.zoneElement?.querySelector<HTMLElement>('.mini-lane .lane-status') ?? null;
   // the sheet's in its header (its top row's is hidden)
   const sheetStatus = sheet && isChordsSheetOpen() && sheetZoneId === zone.id ? sheet.querySelector<HTMLElement>('.chs-status') : null;
-  const els = [...blocksOf(zone).map((b) => b?.querySelector<HTMLElement>('.cb-status') ?? null), lane, sheetStatus].filter((e): e is HTMLElement => !!e);
+  const els = [...blocksOf(zone).map((b) => b?.querySelector<HTMLElement>('.cb-status') ?? null), sheetStatus].filter((e): e is HTMLElement => !!e);
   if (!els.length) return;
   const st = statusOf(zone);
   const key = `${st.dot}|${st.tag}|${st.main}|${st.more.join('|')}`;
-  // the card's plate leaves out the key heard live ("live", not "live · C major"): the followed
-  // zone's lane names it at its playhead (Nov 21); the sheet and the dock keep it
-  const laneTag = st.tag.replace(/^(live|waits for you) · .*$/, '$1');
   for (const el of els) {
-    const tag = el === lane ? laneTag : st.tag;
-    const k = `${key}|${tag}`;
-    if (el.dataset.key === k) continue;
-    el.dataset.key = k;
+    if (el.dataset.key === key) continue;
+    el.dataset.key = key;
     // the tag: a dot and a few words; the whole sentence in its tooltip
     el.title = [st.main, ...st.more].join(' · ');
-    el.innerHTML = `<span class="cb-dot-state ${st.dot}"></span>${escapeHTML(tag)}`;
+    el.innerHTML = `<span class="cb-dot-state ${st.dot}"></span>${escapeHTML(st.tag)}`;
   }
 }
 
@@ -841,7 +834,7 @@ function startOverLine(line: Zone): void {
   anew.set(line.id, 'listening anew');
   toast(`${escapeHTML(followerNames(fs))} listen anew to ${escapeHTML(lineLabel(line))}`);
   fs.forEach((z) => showStatus(z));
-  updateFollowRows();
+  updateLineBar();
 }
 
 /** Zones as they are on screen (followersOf() puts chords before bass, for the engine) */
@@ -872,73 +865,57 @@ export function chordsTakeAlongChanged(line: Zone): void {
   anew.set(line.id, `listening anew: ${what}`);
   toast(`${escapeHTML(what)} on ${escapeHTML(lineLabel(line))}: ${escapeHTML(followerNames(fs))} listen anew`);
   fs.forEach((z) => showStatus(z));
-  updateFollowRows();
+  updateLineBar();
 }
 
-/**
- * A followed zone's mini lane: "D minor [Clear]" bottom left, "to [3][4]" bottom right
- * (rebuilt only when what it says changes)
- */
 /** Sentence case for a status leading a row */
 function upFirst(t: string): string {
   return t.charAt(0).toUpperCase() + t.slice(1);
 }
 
-export function updateFollowRows(): void {
+/**
+ * The bottom bar's part for the lines followed live (cards, while running; Dec 28, the user's pick
+ * from mocks: on the cards it made them tall and covered the notes to come): each line's number in
+ * its zone colour, the key heard or what happens, Clear, Finish / Open end (Play on while ending).
+ * The key has a slot of its own and Clear keeps its place, so nothing moves under the pointer.
+ * Rebuilt only when what it says changes
+ */
+export function updateLineBar(): void {
   if (!hooks) return;
-  hooks.zones().forEach((line) => {
-    const el = line.elements?.zoneElement;
-    const row = el?.querySelector<HTMLElement>('.card-follow');
-    const endsEl = el?.querySelector<HTMLElement>('.card-ends');
-    if (!el || !row) return;
-    const fs = line.chords ? [] : inZoneOrder(followersOf(line));
-    const show = fs.length > 0;
-    if (el.classList.contains('has-card-follow') !== show) el.classList.toggle('has-card-follow', show);
-    if (!show) {
-      if (endsEl && endsEl.dataset.html) endsEl.dataset.html = endsEl.innerHTML = '';
-      return;
-    }
-    const key = deciders.get(line.id)?.key;
-    if (key) anew.delete(line.id);
-    const waits = timeline.running && deciders.get(line.id)?.waiting ? ' · waiting for you' : '';
-    const dd = deciders.get(line.id);
-    const ends = timeline.running && dd ? (dd.finished ? ' · finished' : dd.finishing ? (dd.finishing === 'open' ? ' · ending open' : ' · finishing') : '') : '';
-    // on the mini lane, bottom right (Nov 25, the user's pick from mocks: the lane was loaded): the
-    // key heard (or what happens) with Clear as its ×, then "to", the followers as their numbers in
-    // their colours (the name boxes' look); the key first, so a longer name grows into the lane and
-    // moves nothing
-    const status = ends
-      ? escapeHTML(upFirst(ends.slice(3)))
-      : key
-        ? `<span class="cf-key">${escapeHTML(keyLabel(key))}</span>${escapeHTML(waits)}`
-        : escapeHTML(upFirst(anew.get(line.id) ?? (timeline.running ? 'listening…' : '')));
-    const colours = fs.map((z) => (z.elements?.zoneElement ? getComputedStyle(z.elements.zoneElement).getPropertyValue('--zone-color').trim() : ''));
-    // Clear only while there is something to clear: a key or chords heard, a chord loop playing
-    const clearable = !!(dd && (dd.key || dd.chord || dd.log.size)) || fs.some((z) => z.loop && z.loopOn);
-    // Finish / Open end (Play on while ending) for the whole line: at the right end of the card's
-    // switch row, where what plays is changed (Nov 25, the user's pick from mocks; was on the lane)
-    const endsNow = endsShown(line);
-    const endBtns = endsNow ? endsHtml('ce-end', endsNow, escapeHTML(followerNames(fs))) : '';
-    if (endsEl && endsEl.dataset.html !== endBtns) endsEl.dataset.html = endsEl.innerHTML = endBtns;
-    // a finished line: its followers' switches dim (they're on, but silent until Play on)
-    fs.forEach((z) => z.elements?.zoneElement?.classList.toggle('chords-finished', !!(timeline.running && dd?.finished)));
-    const clearTitle = escapeHTML(
-      `Clear the key and chords heard from ${lineLabel(line)} and listen anew: ${followerNames(fs)}; chord loops playing there are switched off (kept). Switching Play along here does this by itself`
-    );
-    // Clear is the key's × (the word when there's no key to put it on)
-    const clear = clearable ? (status ? `<i class="material-icons cf-startover" title="${clearTitle}">close</i>` : `<a class="cf-startover cf-word" title="${clearTitle}">Clear</a>`) : '';
-    const html =
-      (status || clear
-        ? `<span class="cf-plate cf-heard" title="${escapeHTML(key ? `The key heard from ${lineLabel(line)}` : `What ${followerNames(fs)} hear from ${lineLabel(line)}`)}">${status ? `<span class="cf-status">${status}</span>` : ''}${clear}</span>`
-        : '') +
-      `<span class="cf-plate cf-to"><span class="cf-towho" title="${escapeHTML(`Followed by ${followerNames(fs)}`)}">to</span>` +
-      fs.map((z, i) => `<span class="cf-num" style="background:${escapeHTML(colours[i])}" title="${escapeHTML(zoneNumberName(z))}">${hooks.zones().indexOf(z) + 1}</span>`).join('') +
-      `</span>`;
-    if (row.dataset.html !== html) {
-      row.dataset.html = html;
-      row.innerHTML = html;
-    }
-  });
+  const bar = document.querySelector<HTMLElement>('#waitChip .wc-lines');
+  const zs = hooks.zones();
+  const html = zs
+    .map((line, i) => {
+      const el = line.elements?.zoneElement;
+      const fs = line.chords ? [] : inZoneOrder(followersOf(line));
+      if (!el || fs.length === 0) return '';
+      const d = deciders.get(line.id);
+      if (d?.key) anew.delete(line.id);
+      // a finished line: its followers' switches dim (they're on, but silent until Play on)
+      fs.forEach((z) => z.elements?.zoneElement?.classList.toggle('chords-finished', !!(timeline.running && d?.finished)));
+      if (!timeline.running || !d || !fs.some(playsLive)) return '';
+      const key = d.key ? keyLabel(d.key) : '';
+      const status = d.finished
+        ? 'Finished'
+        : d.finishing
+          ? d.finishing === 'open' ? 'Ending open' : 'Finishing'
+          : d.waiting
+            ? 'Waiting for you'
+            : key || upFirst(anew.get(line.id) ?? 'listening…');
+      const names = followerNames(fs);
+      const about = `${key ? `${key}, heard` : 'What they hear'} from ${lineLabel(line)}, followed by ${names}: ${status}`;
+      const clearable = !!(d.key || d.chord || d.log.size);
+      const clearTitle = `Clear the key and chords heard from ${lineLabel(line)} and listen anew: ${names}; chord loops playing there are switched off (kept). Switching Play along there does this by itself`;
+      const colour = getComputedStyle(el).getPropertyValue('--zone-color').trim();
+      return (
+        `<span class="wc-line" data-line="${escapeHTML(line.id)}">` +
+        `<span class="wc-heard" title="${escapeHTML(about)}"><span class="wc-num" style="background:${escapeHTML(colour)}">${i + 1}</span><span class="wc-key">${escapeHTML(status)}</span></span>` +
+        `<a class="lightButton wc-clear${clearable ? '' : ' nothing'}" title="${escapeHTML(clearTitle)}">Clear</a>` +
+        `<span class="wc-ends">${endsHtml('lightButton', endsShown(line) ?? 'finish', escapeHTML(names))}</span></span>`
+      );
+    })
+    .join('');
+  if (bar && bar.dataset.html !== html) bar.dataset.html = bar.innerHTML = html;
 }
 
 /**
@@ -955,7 +932,7 @@ export function endingMarks(zone: Zone): { at: number; tag: string }[] {
 /** The chips of chords zones show the chord */
 export function updateChordChips(): void {
   if (!hooks) return;
-  updateFollowRows();
+  updateLineBar();
   hooks.zones().forEach((z) => {
     if (!z.chords) return;
     const el = z.elements?.zoneElement;
@@ -992,12 +969,18 @@ export function updateChordChips(): void {
   showSheetChords();
 }
 
-/** Chord names for a zone's lane between song positions: its loop's chords, or the ones played live */
-export function chordMarks(zone: Zone, from: number, to: number): { s: number; name: string }[] {
+/** Whether a zone's loop is one whose chords are known by name (made of chords, not edited since) */
+export function hasChordNames(zone: Zone): boolean {
+  return !!zone.chords && !!shownPlanOf(zone);
+}
+
+/** Chord names for a zone's lane between song positions: its loop's chords, or the ones played live; `kept`: its loop's also while that is switched off (the cards' lanes show it dim)
+ */
+export function chordMarks(zone: Zone, from: number, to: number, kept = false): { s: number; name: string }[] {
   if (!hooks || !zone.chords || zone.chords.part === 'drums') return [];
   const out: { s: number; name: string }[] = [];
   const plan = shownPlanOf(zone);
-  if (zone.loop && zone.loopOn && plan) {
+  if (zone.loop && (zone.loopOn || kept) && plan) {
     // where the chord changes (the same chord over several beats is one name)
     const segs = segmentsOf(plan.length, hooks.meter());
     const changes: { t: number; name: string }[] = [];
@@ -1495,7 +1478,10 @@ function rhythmOptions(part: ChordPart): string {
     .join('');
 }
 
-/** The card's one row: what it follows, its style and rhythm, Edit (Finish / Open end are on the followed zone's lane) */
+/**
+ * The card's way into the Chords sheet: "Edit" in its row (⚠ while it follows no zone); style,
+ * rhythm and the zone it follows are in its tooltip (Dec 28: the row of its own made cards tall)
+ */
 function renderSummary(zone: Zone): void {
   const el = summaryOf(zone);
   if (!el || !zone.chords) return;
@@ -1505,22 +1491,11 @@ function renderSummary(zone: Zone): void {
   const st = styleById(s.style);
   const style = st ? `${st.name}${differsFromStyle(s, part) ? ' •' : ''}` : '';
   const rhythm = part === 'chords' ? RHYTHMS[s.rhythm] : part === 'drums' ? BEATS[s.beat] : '';
-  const key = [part, line ? lineLabel(line) : zone.chords.follows ? '!' : '', style, rhythm].join('|');
-  if (el.dataset.key !== key) {
-    el.dataset.key = key;
-    // the zone it follows last and dim, no coloured box: it is set once and rarely changed, and the
-    // followed zone's lane names its followers in their colours (Nov 25, the user's pick from mocks)
-    const from = line
-      ? `<span class="cs-from" title="Follows ${escapeHTML(lineLabel(line))}">from ${escapeHTML(lineLabel(line))}</span>`
-      : `<span class="cs-none">${zone.chords.follows ? '⚠ The zone it follows is missing' : 'Follows no zone yet'}</span>`;
-    const words = [style, rhythm].filter((x) => x).map((x) => `<span>${escapeHTML(x)}</span>`);
-    el.innerHTML =
-      // no "Chords" / "Bass" first: the switch above names it (Nov 21, the user's pick from mocks);
-      // Edit right after the words, so the card's corner stays the zone number's (Nov 25, ditto)
-      [...words, from].join('<span class="cs-sep">·</span>') +
-      `<a class="lightButton cs-edit" title="Set up the ${part}: who it follows, style, ${part === 'drums' ? 'beat, pads and kit' : 'rhythm, pads and more'} (double-click the row)">Edit ${part}</a>`;
-  }
-  el.title = `${PART_NAME[part]} of this zone (double-click: edit)`;
+  const from = line ? `from ${lineLabel(line)}` : zone.chords.follows ? 'the zone it follows is missing' : 'follows no zone yet';
+  const title = `Edit ${part}: ${[style, rhythm, from].filter((x) => x).join(', ')}`;
+  if (el.title === title) return;
+  el.title = title;
+  el.innerHTML = `<a class="cs-edit">${line ? '' : '⚠ '}Edit</a>`;
 }
 
 let sheet: HTMLElement | null = null;
@@ -1732,7 +1707,7 @@ function initBlockEvents(): void {
       setSettings(zone, { [k]: MIDDLE[k] ?? 0.5 } as Partial<ChordSettings>);
     }
   });
-  // the card's summary row: Edit, a double-click edits
+  // the card's Edit
   document.addEventListener('click', (ev) => {
     const t = ev.target as HTMLElement;
     if (!t.closest?.('.chords-sum')) return;
@@ -1740,22 +1715,15 @@ function initBlockEvents(): void {
     if (!zone?.chords) return;
     if (t.closest('.cs-edit')) openChordsSheet(zone);
   });
-  // a followed zone's card: Clear on its lane, Finish / Open end / Play on in its switch row, for
-  // all its chords, bass and drums zones
+  // the bottom bar: Clear, Finish / Open end / Play on for all of a line's chords, bass and drums zones
   document.addEventListener('click', (ev) => {
     const t = ev.target as HTMLElement;
-    const fin = t.closest?.<HTMLElement>('.card-ends .cb-finish');
-    if (!fin && !t.closest?.('.card-follow .cf-startover')) return;
-    const line = hooks.zones().find((z) => z.elements?.zoneElement?.contains(t));
+    const seg = t.closest?.<HTMLElement>('#waitChip .wc-line');
+    const line = seg && hooks.zones().find((z) => z.id === seg.dataset.line);
     if (!line) return;
+    const fin = t.closest<HTMLElement>('.cb-finish');
     if (fin) finishLine(line, fin.dataset.end as 'closed' | 'open' | 'on');
-    else startOverLine(line);
-  });
-  document.addEventListener('dblclick', (ev) => {
-    const t = ev.target as HTMLElement;
-    if (!t.closest?.('.chords-sum') || t.closest('a')) return;
-    const zone = zoneOfEl(t);
-    if (zone?.chords) openChordsSheet(zone);
+    else if (t.closest('.wc-clear')) startOverLine(line);
   });
   document.addEventListener('click', (ev) => {
     const t = ev.target as HTMLElement;

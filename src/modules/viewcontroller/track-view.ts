@@ -1,5 +1,5 @@
 import { PART_NAME } from '../zone/chord-settings';
-import { chordMarks, chordsTakeAlongChanged, endingMarks } from './chords';
+import { chordMarks, hasChordNames, chordsTakeAlongChanged, endingMarks } from './chords';
 import { chordOfNotes, hintName } from '../zone/harmonize';
 import { Zone } from '../zone/zone-class';
 import { ZONES_CHANGED_EVENT, UPDATE_ZONE_VIEW_EVENT } from '../zone/interfaces';
@@ -43,8 +43,11 @@ const DOCK_MIN_H = 120;
 const ZOOMS = [0.5, 1, 2, 4]; // px per clock tick; at 2 a 1/16 step is 12px, a bar 192px
 const PLAYHEAD_AT = 0.3; // share of the lane width behind the playhead
 // The cards' mini lanes: a fixed view of a few bars around the playhead
-const MINI_PLAYHEAD_AT = 0.22;
-const MINI_BARS = 3.5;
+const MINI_PLAYHEAD_AT = 0.06;
+// a drums zone's sounds are named on the left: the playhead right of them
+const KIT_PLAYHEAD_AT = 0.14;
+const MINI_BARS = 4;
+const MINI_PAD = 4;
 const LANE_PAD = 6;
 const STRIP_H = 28; // the selected track's strip over its notes, as --track-strip-h in styles.css
 const TAKE_LANE_H = 48; // takes above the song: the shown take, while running the one being recorded
@@ -346,26 +349,16 @@ function drawCards(): void {
   timelineMeter(currentMeter());
   const songHead = songNow();
   const runToSong = (timeline.running ? nowTick() : 0) - songHead;
-  // zones a chords or bass zone follows: their lane is there before anything is played into them
-  const followed = new Set<string>();
-  zones.forEach((z) => {
-    if (z.chords?.follows) followed.add(z.chords.follows);
-  });
   zones.forEach((z) => {
     const el = z.elements.zoneElement;
     if (!el) return;
+    // only where something is known to come (Dec 28, the user's pick from mocks), by what the zone
+    // has, not by what is switched on: a switch never changes a card's height
     const show =
-      !!z.chords ||
-      followed.has(z.id) ||
-      (z.enabled && z.sequence.active) ||
-      seqHasNotes(z.sequence) ||
-      z.arp_enabled ||
-      // played into while running: what was played shows behind the playhead
-      z.hasRecorded ||
-      // its takes: the plate on the lane browses them
-      takeStore.of(z.id).length > 0 ||
+      z.chords?.part === 'drums' ||
       z.loop !== null ||
-      z.looper.mode !== 'idle';
+      z.looper.mode !== 'idle' ||
+      (!z.chords && (seqHasNotes(z.sequence) || !!z.playingTake));
     if (el.classList.contains('has-mini-lane') !== show) el.classList.toggle('has-mini-lane', show);
     const canvas = el.querySelector('.mini-lane canvas') as HTMLCanvasElement | null;
     if (show && canvas) drawLane(z, false, songHead, runToSong, 0, 0, canvas);
@@ -404,51 +397,35 @@ function startPlays(zone: Zone): { items: string[]; note: string } {
 }
 
 /**
- * The card's takes (Nov 25, the user's pick from mocks: the row of its own was too loud for what
- * is mostly an archive): a plate at the mini lane's top left, "5 takes", or "Take 3" with the
- * switches' green light while it plays along (dim while it waits for the loop; Nov 25, the user's
- * pick: "Take 3 along" read badly); a click opens the take menu with Play along and Delete. While running, once you play, it turns red: "Take n", what you play is kept as that take
+ * The card's takes: the › beside the Loop switch opens them (Play along, Delete; Dec 28, was a
+ * plate on the lane). It is the switches' green while a take plays along (dim while that
+ * waits for the loop) and is red while running once you play: that is kept as the next take
  */
 function updateCardTakes(zone: Zone, el: HTMLElement): void {
-  const plate = el.querySelector('.mini-lane .lane-takes') as HTMLElement | null;
-  if (!plate) return;
+  const button = el.querySelector<HTMLElement>('.loopgroup > .sw-takes');
+  if (!button) return;
   const takes = takeStore.of(zone.id);
   // a drums zone records no takes and plays none along: takes from before it played drums wait unseen
-  if (zone.chords?.part === 'drums') {
-    if (cardTakesKeys.get(el) !== 'drums') {
-      cardTakesKeys.set(el, 'drums');
-      plate.style.display = 'none';
-    }
-    return;
-  }
-  const recording = timeline.running && takeStore.isRecording(zone.id);
-  const take = takes.length ? takeStore.shownTake(zone.id) : null;
-  const index = take ? takes.length - takeStore.shownIndex(zone.id) : 0;
-  const along = !!take && !zone.chords && zone.playingTake === take;
+  const drums = zone.chords?.part === 'drums';
+  const recording = !drums && timeline.running && takeStore.isRecording(zone.id);
+  const playing = drums || zone.chords ? null : zone.playingTake;
   // the take playing along waits while the loop plays (the loop took over)
-  const waits = along && !!zone.loop && zone.loopOn;
-  const key = [take?.id, takeStore.version, index, takes.length, along, waits, recording].join('|');
+  const waits = !!playing && !!zone.loop && zone.loopOn;
+  const key = [playing?.id, takeStore.version, takes.length, waits, recording, drums].join('|');
   if (cardTakesKeys.get(el) === key) return;
   cardTakesKeys.set(el, key);
-  plate.style.display = take || recording ? '' : 'none';
-  plate.classList.toggle('recording', recording);
-  plate.classList.toggle('along', along && !recording);
-  plate.classList.toggle('waits', waits && !recording);
-  if (recording) {
-    const n = Math.min(takes.length + 1, MAX_TAKES);
-    plate.textContent = `Take ${n}`;
-    plate.title = `What you play in this run is kept as Take ${n}`;
-    return;
-  }
-  // the take number only where it matters, playing along (Nov 25, the user's call: the chosen take
-  // does nothing on a card otherwise); else how many there are
-  const label = along ? `<span class="lt-led"></span>Take ${index}` : `${takes.length} take${takes.length === 1 ? '' : 's'}`;
-  plate.innerHTML = `${label}<i class="material-icons">expand_more</i>`;
-  plate.title = waits
-    ? `Take ${index} plays along, but waits while the loop plays (Loop off brings it back). Click: takes, Play along, Delete`
-    : along
-      ? `Take ${index} plays along from bar 1 of every run. Click: takes, Play along, Delete`
-      : `Takes: what you played, one per Start → Stop. Click: choose one to play along, delete`;
+  const n = playing ? takes.indexOf(playing) + 1 : 0;
+  button.classList.toggle('none', drums || (!takes.length && !recording));
+  button.classList.toggle('recording', recording);
+  button.classList.toggle('along', !!playing && !recording);
+  button.classList.toggle('waits', waits && !recording);
+  button.title = recording
+    ? `What you play in this run is kept as Take ${Math.min(takes.length + 1, MAX_TAKES)}`
+    : drums || !takes.length
+      ? 'No takes yet'
+      : playing
+        ? `Take ${n} plays along from bar 1 of every run${waits ? ', but waits while the loop plays (Loop off brings it back)' : ''}. Click: takes, Play along, Delete`
+        : `${takes.length} take${takes.length === 1 ? '' : 's'}: what you played, one per Start → Stop. Click: choose one to play along, delete`;
 }
 
 /** Song position where a waiting toggle lands: the next bar, beat or 16th after `head` */
@@ -874,24 +851,6 @@ function drawRuler(songHead: number, ppt: number, scrollPx: number): void {
   g.fill();
 }
 
-/**
- * Where a card's mini lane has plates over it (the key heard, "to [3][4]", a chords zone's status):
- * rectangles in the canvas's own pixels. Text the lane draws keeps out of them, as the plates are
- * see-through for the notes, not for text under their own words
- */
-function platesOver(canvas: HTMLCanvasElement): { l: number; t: number; r: number; b: number }[] {
-  const lane = canvas.closest('.mini-lane');
-  if (!lane) return [];
-  const c = canvas.getBoundingClientRect();
-  const out: { l: number; t: number; r: number; b: number }[] = [];
-  for (const el of lane.querySelectorAll<HTMLElement>('.card-follow .cf-plate, .lane-status, .lane-takes')) {
-    if (!el.offsetParent) continue;
-    const r = el.getBoundingClientRect();
-    if (r.width && r.height) out.push({ l: r.left - c.left - 2, t: r.top - c.top - 1, r: r.right - c.left + 2, b: r.bottom - c.top + 1 });
-  }
-  return out;
-}
-
 function drawLane(
   zone: Zone,
   isSelected: boolean,
@@ -918,7 +877,7 @@ function drawLane(
   const songY = takeLane ? TAKE_LANE_H : 0;
   const h = fullH - songY;
   // where the playhead is: its place, or elsewhere while scrolled
-  const headX = mini ? Math.round(w * MINI_PLAYHEAD_AT) : Math.round(w * PLAYHEAD_AT) + scrollPx;
+  const headX = mini ? Math.round(w * (zone.chords?.part === 'drums' ? KIT_PLAYHEAD_AT : MINI_PLAYHEAD_AT)) : Math.round(w * PLAYHEAD_AT) + scrollPx;
   const x = (s: number): number => headX + (s - songHead) * ppt; // song positions
   const runHead = songHead + runToSong; // the sequencer's position
   let colour = zoneColours.get(el);
@@ -954,14 +913,6 @@ function drawLane(
     const gx = Math.round(x(s));
     g.fillStyle = s === 0 ? '#ffffff40' : bar ? '#ffffff1c' : '#ffffff0a';
     g.fillRect(gx, 0, 1, fullH);
-    if (mini && bar) {
-      // bar numbers, as there's no ruler above
-      g.font = '9px "Barlow Semi Condensed", sans-serif';
-      g.fillStyle = DIM_TEXT;
-      g.globalAlpha = 0.8;
-      g.fillText(String(barNumber(s)), gx + 3, 9);
-      g.globalAlpha = 1;
-    }
   }
   if (takeLane) {
     // the takes: a shade darker, over a line
@@ -1035,10 +986,14 @@ function drawLane(
   // room at the bottom for the pedal's bar, so notes don't cover it
   const songGest = zone.loop?.g?.[SUSTAIN] ? PEDAL_PAD : 0;
   const takeGest = takeLane && latest?.g?.[SUSTAIN] ? PEDAL_PAD : 0;
-  const chordPad = (zone.chords && !kit) || hints ? CHORD_PAD : 0;
-  const rowH = (h - 2 * LANE_PAD - songGest - chordPad) / rows;
-  const noteH = Math.max(3, Math.min(drums || kit ? 8 : 6, rowH - (drums || kit ? 2 : 0)));
-  const rowY = (row: number): number => songY + LANE_PAD + row * rowH + (rowH - noteH) / 2;
+  // a card's lane is low: a chords zone's loop shows as its chord names, large, not its notes, and
+  // so do chord hints with nothing else to come
+  const namesOnly = !!mini && (hasChordNames(zone) || (hints && !zone.loop && !zone.playingTake));
+  const chordPad = !namesOnly && ((zone.chords && !kit) || hints) ? CHORD_PAD : 0;
+  const pad = mini ? MINI_PAD : LANE_PAD;
+  const rowH = (h - 2 * pad - songGest - chordPad) / rows;
+  const noteH = Math.max(mini ? 2.5 : 3, Math.min(drums || kit ? 8 : 6, rowH - (drums || kit ? 2 : 0)));
+  const rowY = (row: number): number => songY + pad + row * rowH + (rowH - noteH) / 2;
   // the take lane's rows: the same pitches, pressed into it
   const takeRowH = (TAKE_LANE_H - 2 * TAKE_PAD - takeGest) / rows;
   const takeNoteH = Math.max(2, Math.min(4, takeRowH));
@@ -1095,7 +1050,7 @@ function drawLane(
     place = songRows,
     curve?: NoteCurveJSON
   ): void => {
-    if (row < 0) return;
+    if (row < 0 || namesOnly) return;
     const x0 = x(s0);
     const x1 = x(s1);
     if (x1 < 0 || x0 > w) return;
@@ -1210,11 +1165,6 @@ function drawLane(
           g.fillStyle = colour;
           g.fillRect(cx, songY + 1, 1, h - 2);
         }
-        // tagged at its next start in view, else at the playhead (the cycle playing now)
-        // (a chords zone's lane names its chords there instead)
-        if (!zone.chords && !lineTags.some((t) => t.row === 0) && (c > elapsedNow ? cx <= w : c + len > until)) {
-          lineTags.push({ x: c > elapsedNow ? cx : headX, text: `Loop ${Take.lengthLabel(len, currentMeter())}`, row: 0 });
-        }
       } else {
         // the cycle playing (stopped: the first) is the loop's block, the ones after it repeat
         const cx1 = Math.round(x(elapsedToSong(c + len)));
@@ -1250,7 +1200,8 @@ function drawLane(
   }
   // the take playing along, cycle by cycle from the playhead on (run ticks → song); dashed
   // while it won't sound (the loop plays instead, or the zone is muted)
-  const along = zone.playingTake;
+  // (a card's low lane leaves it out while the loop plays instead)
+  const along = mini && loopTake && zone.loopOn ? null : zone.playingTake;
   if (along) {
     const len = along.length;
     const runNow = elapsedNow + (running ? timeline.sectionStart : 0);
@@ -1266,10 +1217,6 @@ function drawLane(
         g.globalAlpha = 0.5;
         g.fillStyle = colour;
         g.fillRect(cx, songY + 1, 1, h - 2);
-      }
-      // (not while the takes plate says it: "Take 3 along")
-      if (mini && along !== takeStore.shownTake(zone.id) && !lineTags.some((t) => t.row === 0) && (c > runNow ? cx <= w : c + len > until)) {
-        lineTags.push({ x: c > runNow ? cx : headX, text: `Take ${takeStore.of(zone.id).indexOf(along) + 1}`, row: 0 });
       }
       for (const n of along.notes) {
         const at = c + n.t - along.offset;
@@ -1429,7 +1376,7 @@ function drawLane(
           g.globalAlpha = silent ? 0.2 : 0.45;
           g.fillStyle = colour;
           g.fillRect(Math.round(x(s)), songY, 1, h);
-          if (loopTake && s >= songHead - 0.5 && !lineTags.some((t) => t.row === 1)) {
+          if (!mini && loopTake && s >= songHead - 0.5 && !lineTags.some((t) => t.row === 1)) {
             lineTags.push({ x: Math.round(x(s)), text: 'Seq', row: 1 });
           }
         }
@@ -1495,9 +1442,6 @@ function drawLane(
     }
   }
 
-  // a card's plates: text keeps out of them
-  const plates = mini ? platesOver(mini) : [];
-  const underPlate = (l: number, t: number, r: number, b: number): boolean => plates.some((p) => l < p.r && r > p.l && t < p.b && b > p.t);
   // waiting toggles: a light line where they land, tagged with what they'll do
   g.font = '9px "Barlow Semi Condensed", sans-serif';
   for (const t of lineTags) {
@@ -1505,15 +1449,38 @@ function drawLane(
     const tw = Math.ceil(g.measureText(t.text).width) + 6;
     // right of its line, or left of it where it would run off the lane
     const tx = t.x + 1 + tw > w - 2 ? t.x - tw - 1 : t.x + 1;
-    // a row up while a plate is in the way
-    let ty = songY + h - 13 - t.row * 12;
-    while (underPlate(tx, ty, tx + tw, ty + 11) && ty - 12 >= songY) ty -= 12;
+    const ty = songY + h - 13 - t.row * 12;
     g.globalAlpha = 0.85;
     g.fillStyle = '#15171a';
     g.fillRect(tx, ty, tw, 11);
     g.globalAlpha = 1;
     g.fillStyle = colour;
     g.fillText(t.text, tx + 3, ty + 9);
+  }
+  if (namesOnly) {
+    const from = songHead - headX / ppt;
+    const to = songHead + (w - headX) / ppt;
+    const names = hints ? hintMarks : chordMarks(zone, from, to, true);
+    const off = hints || loopOff || !zone.chordsOn;
+    g.font = '600 13px "Barlow Semi Condensed", sans-serif';
+    names.forEach((m, i) => {
+      const at = x(m.s);
+      const next = i + 1 < names.length ? x(names[i + 1].s) : Infinity;
+      if (at > w || next < 0) return;
+      const now = at <= headX && next > headX;
+      if (at >= 0) {
+        g.globalAlpha = off ? 0.4 : 0.9;
+        g.fillStyle = colour;
+        g.fillRect(Math.round(at), MINI_PAD, 2, h - 2 * MINI_PAD);
+      }
+      // the chord sounding stays right of the playhead until the next one pushes it out
+      const tx = now ? headX + 6 : at + 7;
+      if (!now && at < 0) return;
+      if (tx + g.measureText(m.name).width > next - 2) return;
+      g.globalAlpha = off ? 0.45 : now ? 1 : 0.75;
+      g.fillStyle = '#e7eaee';
+      g.fillText(m.name, tx, songY + h / 2 + 5);
+    });
   }
   // a chords zone: the chord names along the lane's bottom, from where each comes in
   if (chordPad) {
@@ -1528,7 +1495,7 @@ function drawLane(
       const room = i + 1 < cm.length ? (cm[i + 1].s - m.s) * ppt - 2 : Infinity;
       if (cx > w || (i + 1 < cm.length && x(cm[i + 1].s) < 0)) return;
       const tw = Math.ceil(g.measureText(m.name).width) + 7;
-      if (tw > room || underPlate(cx, ty, cx + tw, ty + 11)) return;
+      if (tw > room) return;
       g.globalAlpha = 0.9;
       g.fillStyle = '#15171a';
       g.fillRect(cx, ty, tw, 11);
@@ -2455,6 +2422,9 @@ function openTakeMenu(zone: Zone, anchor: HTMLElement, fromCard = false): void {
     })
   );
   menu.style.display = 'grid';
+  // marks the button while its menu is open, as every menu button (the cards' › turns down)
+  document.querySelectorAll('.contextMenuTrigger').forEach((e) => e.classList.remove('contextMenuTrigger'));
+  anchor.classList.add('contextMenuTrigger');
   // each take's notes in small (Nov 25, the user's ask: a take chosen on a card is drawn nowhere
   // unless it plays along), drawn once the menu is laid out
   const el = zone.elements.zoneElement;
@@ -3027,14 +2997,16 @@ function initTrackView(
       invalidate();
     })
   );
-  // the cards' takes plate (loops are made in the Tracks view)
+  // the cards' takes (loops are made in the Tracks view)
   zonesEl.addEventListener('click', (ev) => {
-    const plate = (ev.target as Element).closest('.mini-lane .lane-takes') as HTMLElement | null;
-    const index = plate ? zoneIndexOf(plate) : -1;
+    const button = (ev.target as Element).closest('.sw-takes') as HTMLElement | null;
+    const index = button ? zoneIndexOf(button) : -1;
     const zone = getZones()[index];
-    if (!plate || !zone || plate.classList.contains('recording') || !takeStore.of(zone.id).length) return;
+    if (!button || !zone || button.matches('.recording, .none') || !takeStore.of(zone.id).length) return;
     ev.stopPropagation();
-    openTakeMenu(zone, plate, true);
+    // open already: a click closes it, as the › of Seq and Arp
+    if (button.classList.contains('contextMenuTrigger')) window.dispatchEvent(new CustomEvent('closeContextMenu'));
+    else openTakeMenu(zone, button, true);
   });
 
   zonesEl.addEventListener('mousedown', (ev) => {

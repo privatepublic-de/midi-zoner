@@ -43,6 +43,7 @@ const ACTION_LABEL_OVERRIDES: Record<string, string | OverrideFn> = {
   zone_label: 'Zone Name',
   zone_range: 'Note Range',
   zone_outport: 'Output Port',
+  zone_octave_step: 'Octave',
   zone_arp_euclid: 'Euclidean Rhythm',
   zone_arp_gatelength: 'Arp Gate Length',
   zone_arr_copy_to: (p1) => `Copy to Arrangement ${ARRANGEMENT_LETTERS[parseInt(p1)] ?? ''}`.trim(),

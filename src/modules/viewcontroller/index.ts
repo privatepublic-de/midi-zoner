@@ -23,7 +23,7 @@ import {
 } from './actions';
 import { closeCCEditor, initCCEditor, isCCEditorOpen, refreshCCEditor } from './cc-editor';
 import { initPianoRoll } from './piano-roll';
-import { drumNoteLearned, followersOf, initChords, chordsTick, chordsTransport, chordsPause, chordsPanic, chordsLineLoopChanged, chordsMenu, renderChordBlock, keepChords, alignToLine, updateChordChips, updateFollowRows, playChords, refreshChordsSheet } from './chords';
+import { drumNoteLearned, followersOf, initChords, chordsTick, chordsTransport, chordsPause, chordsPanic, chordsLineLoopChanged, chordsMenu, renderChordBlock, keepChords, alignToLine, updateChordChips, updateLineBar, playChords, refreshChordsSheet } from './chords';
 import { initTrackView, isTrackView, setTrackView, followTrack, updateLoopChips, invalidateTrackView, beginTakeLoops } from './track-view';
 import { takeStore } from '../take-store';
 import { initMidiImport } from './midi-import';
@@ -34,6 +34,7 @@ import { describeAction, labelForZone, zonePrefix, ARRANGEMENT_LETTERS } from '.
 import { Meter, DEFAULT_METER, METER_CHOICES, meterLabel, sameMeter, parseMeter, startsBeat } from '../meter';
 import { timeline, timelineMeter } from '../timeline';
 import { DIV_TICKS } from '../zone/seq-layer';
+import { panelShown } from './silent-panels';
 import type { PressResult } from '../zone/looper';
 import {
   updateControllerValues,
@@ -1484,33 +1485,36 @@ function updateValuesForZone(index: number): void {
     const silent = keysOff && !zone.playsByItself;
     DOM.switchClass(zoneElement, keysOff && !silent, 'keys-off');
     DOM.switchClass(zoneElement, silent && soloedOut, 'soloed-out');
-    DOM.switchClass(zoneElement, silent && (!zone.enabled || foldSoloedOut), 'disabled');
+    const folded = silent && (!zone.enabled || foldSoloedOut);
+    DOM.switchClass(zoneElement, folded, 'disabled');
     // the keyboard strip is drawn as outlines while your keys don't reach the zone
     if (zone.keysDrawnOff !== keysOff) zone.requestRender();
     DOM.switchClass(zoneElement, zone.show_cc, 'show-cc');
     // cards: the folds under the takes rows show the panels (switching Seq or Arp moves nothing)
-    DOM.switchClass(zoneElement, zone.show_seq_panel, 'fold-seq');
-    DOM.switchClass(zoneElement, zone.show_arp_panel, 'fold-arp');
+    // (a silent card folds them away until their › is pressed on it)
+    const seqShown = panelShown(zone, 'seq', folded);
+    const arpShown = panelShown(zone, 'arp', folded);
+    DOM.switchClass(zoneElement, seqShown, 'fold-seq');
+    DOM.switchClass(zoneElement, arpShown, 'fold-arp');
+    DOM.switchClass(zoneElement, folded && (seqShown || arpShown), 'silent-open');
     DOM.switchClass(zoneElement, zone.show_thru_panel, 'fold-thru');
     markBeats(zone, zoneElement as HTMLElement);
-    // the cards' switches say a little about themselves: "Seq 16 steps" ("16 steps · 4 lanes" for
-    // drums), "Arp Up"
-    // and the cards' panel headings the same, with "off" while the feature is off
     const setText = (el: Element | null, text: string): void => {
       if (el && el.textContent !== text) el.textContent = text;
     };
+    // the switches say in their tooltips what they play ("16 steps", "Up")
     const hints = sequence.chordHints && !sequence.isDrumSequence;
     const seqText = sequence.isDrumSequence ? `${sequence.length} steps · ${sequence.drumLanes} lanes` : hints ? `${sequence.length} steps · hints` : `${sequence.length} steps`;
     // Chord hints: offered on a zone others follow (or one that has them on)
     DOM.switchClass(zoneElement, hints, 'seq-hints');
     DOM.switchClass(zoneElement, !zone.chords && followersOf(zone).length > 0, 'followed-line');
-    setText(zoneElement.querySelector('.channels > .showseq .sw-extra'), seqText);
-    setText(zoneElement.querySelector('.seq > .panel-head .ph-extra'), sequence.active ? seqText : seqText + ' · off');
+    const seqSwitch = zoneElement.querySelector<HTMLElement>('.channels > .showseq');
+    if (seqSwitch) seqSwitch.title = `Step sequencer on/off (${seqText})`;
     const dirs = zoneElement.querySelector<HTMLSelectElement>('select.arp_direction');
     if (dirs) {
       const arpText = dirs.options[zone.arp_direction]?.text ?? '';
-      setText(zoneElement.querySelector('.channels > .showarp .sw-extra'), arpText);
-      setText(zoneElement.querySelector('.arp-settings-block > .panel-head .ph-extra'), zone.arp_enabled ? arpText : arpText + ' · off');
+      const arpSwitch = zoneElement.querySelector<HTMLElement>('.channels > .showarp');
+      if (arpSwitch) arpSwitch.title = `Arpeggiator on/off (${arpText})`;
     }
 
     // the panel is kept up to date while it's on (Tracks, cards) or its fold is open (cards)
@@ -1808,7 +1812,7 @@ function updateValuesForZone(index: number): void {
       // a line zone renamed: the Follows lists say its name
       zones.list.forEach((z) => z.chords && renderChordBlock(z));
       // who follows it (its card's row)
-      updateFollowRows();
+      updateLineBar();
       // the zone the Chords sheet showed stopped playing chords: it closes
       refreshChordsSheet();
     }
@@ -1832,6 +1836,7 @@ function updateValuesForZone(index: number): void {
       });
     }
 
+    setText(zoneElement.querySelector('.oct-now'), zone.octave > 0 ? `+${zone.octave}` : zone.octave < 0 ? `−${-zone.octave}` : '0');
     zone.elements.octaveSelectors!.forEach((e) => {
       const parts = e.getAttribute('data-action')!.split(':');
       if (parts[2] == String(zone.octave)) {

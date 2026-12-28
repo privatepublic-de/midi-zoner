@@ -3,7 +3,8 @@
  * (a zone's M, S, Seq, Arp, Loop or Chords switch, or an A–D switch), naming what waits and
  * where it lands ("Arrangement B, Mute 2 Bass · bar 5", past three "+2"), with Now (they land
  * on the next tick) and × (cancel them all). The zones' blinking chips and the lanes' landing
- * marks show the same in place.
+ * marks show the same in place. In the cards it shares the bottom bar with the lines chords
+ * zones follow live (`.wc-lines`: key, Clear, Finish / Open end; chords.ts updateLineBar()).
  */
 import DOM, { escapeHTML } from '../domutils';
 import { ZoneType } from './types';
@@ -37,7 +38,7 @@ function landingWords(head: number, quant: number): { at: number; words: string 
 }
 
 function updateWaitChip(state: WaitState): void {
-  const chip = DOM.get('#waitChip') as HTMLElement | null;
+  const chip = DOM.get('#waitChip .wc-wait') as HTMLElement | null;
   if (!chip) return;
   const toggles = state.head === null ? [] : pendingList();
   const arr = state.head === null ? null : state.nextArrangement;
