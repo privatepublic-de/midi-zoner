@@ -15,7 +15,7 @@ import { showStepProperties } from './step-marks';
 
 import { initToast, toast } from './toast';
 import { NumberInputController } from './number-input-controller';
-import { UndoHistory } from '../undo-history';
+import { UndoHistory, UNNAMED_GESTURE } from '../undo-history';
 import {
   createActionHandlers,
   ticksToRatchetIndex,
@@ -331,6 +331,10 @@ function initController({
       undoHistory.endGesture(JSON.stringify(zones));
     }
   };
+  // ... for every number field, also ones built later without a blur handler (the drum kit's)
+  document.addEventListener('focusout', (ev) => {
+    if ((ev.target as HTMLElement).matches?.('input[type="number"]')) undoHistory.endGesture(JSON.stringify(zones));
+  });
 
   document.addEventListener('input', (ev) => {
     const target = ev.target as HTMLElement;
@@ -362,7 +366,7 @@ function describeElementAction(element: HTMLElement | null): string {
     element?.getAttribute('data-change') ||
     element?.getAttribute('data-action') ||
     element?.getAttribute('data-focus-change');
-  return actionString ? describeAction(actionString, zones) : 'Value';
+  return actionString ? describeAction(actionString, zones) : UNNAMED_GESTURE;
 }
 
 function findTouchedNote(

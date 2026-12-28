@@ -14,6 +14,9 @@ interface HistoryEntry {
   patch?: UndoPatch;
 }
 
+/** A gesture on a field that doesn't say what it changes: the first change in it names the step */
+export const UNNAMED_GESTURE = 'Value';
+
 export class UndoHistory {
   private undoStack: HistoryEntry[] = [];
   private redoStack: HistoryEntry[] = [];
@@ -52,6 +55,8 @@ export class UndoHistory {
   beforeAction(zonesJSON: string, label: string): void {
     if (!this.gestureActive) {
       this.pendingSnapshot = zonesJSON;
+      this.pendingLabel = label;
+    } else if (this.pendingLabel === UNNAMED_GESTURE) {
       this.pendingLabel = label;
     }
   }
