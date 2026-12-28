@@ -71,6 +71,8 @@ const ACTION_LABEL_OVERRIDES: Record<string, string | OverrideFn> = {
   seq_paste_step: 'Paste Step',
   seq_copy_step: 'Copy Step',
   seq_drumstep_select: 'Select Drum Step',
+  seq_drumlane_channel: 'Drum Lane Channel',
+  seq_lane_kit: 'Lane Kit',
 
   cc_add: 'Add CC Controller',
   cc_remove: 'Remove CC Controller',

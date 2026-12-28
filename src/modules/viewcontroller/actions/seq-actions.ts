@@ -6,6 +6,8 @@ import { DrumLane } from '../../zone/drum-lane';
 import { SeqStepJSON } from '../../zone/interfaces';
 import { ActionContext, ActionHelpers, ActionMap } from '../types';
 import { openPianoRoll } from '../piano-roll';
+import { LANE_LABEL_MAX } from '../../zone/lane-setup';
+import { applyLaneKit, laneKitFile, showLaneKit } from '../lane-kit';
 
 /** Parse a number field, clamped to [min, max]; empty or invalid input keeps `current`. */
 function clampedInput(element: HTMLElement, min: number, max: number, current: number): number {
@@ -118,14 +120,32 @@ export function createSeqActions(
     },
     seq_drumlane_note: () => {
       const laneNo = parseInt(actionParam1);
-      sequence.getDrumLane(laneNo).note = parseInt(
-        (element as HTMLInputElement).value
-      );
+      zone.setLane(laneNo, { note: clampedInput(element, 0, 127, sequence.getDrumLane(laneNo).note) });
+      updateValuesForZone(zoneindex);
+    },
+    seq_drumlane_channel: () => {
+      // empty: the zone's
+      const v = parseInt((element as HTMLInputElement).value);
+      zone.setLane(parseInt(actionParam1), { channel: v >= 1 && v <= 16 ? v - 1 : -1 });
+      updateValuesForZone(zoneindex);
+    },
+    seq_lane_kit: () => {
+      applyLaneKit(zone, parseInt(actionParam1));
+      updateValuesForZone(zoneindex);
+    },
+    seq_lane_kit_file: () => {
+      void laneKitFile(zone, actionParam1);
+    },
+    seq_step_pitch: () => {
+      // ⇧: an octave
+      const by = parseInt(actionParam1) * (ev.shiftKey ? 12 : 1);
+      sequence.setPitchOnSelected((step) => (by === 0 ? 0 : step.pitch + by));
       updateValuesForZone(zoneindex);
     },
     seq_drum_lane_label: () => {
       const laneNo = parseInt(actionParam1);
-      sequence.getDrumLane(laneNo).label = (element as HTMLInputElement).value.slice(0, 5);
+      zone.setLane(laneNo, { label: (element as HTMLInputElement).value.slice(0, LANE_LABEL_MAX) });
+      showLaneKit(zone);
     },
     seq_toggle_lanes_expand: () => {
       document.getElementById(`zone${zoneindex}`)?.classList.toggle('lanes-expanded');
@@ -811,6 +831,7 @@ export function createSeqActions(
           sequence.drumLanes = copyData.drumLanes ?? sequence.drumLanes;
           sequence.length = copyData.length;
           sequence.division = copyData.division;
+          zone.adoptLanes();
         } else if (!copyData.isDrumSequence && !sequence.isDrumSequence) {
           Object.assign(sequence, copyData);
           sequence.steps = (copyData.steps || []).map((st: SeqStepJSON | null) => (st ? SeqStep.from(st) : null));

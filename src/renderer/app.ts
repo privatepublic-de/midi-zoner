@@ -16,6 +16,7 @@ import { labelForZone } from '../modules/viewcontroller/action-labels';
 import { updateSheetHistory } from '../modules/viewcontroller/editor-sheet';
 import { loadDevicePresets } from '../modules/device-presets';
 import { loadDrumMaps } from '../modules/drum-maps';
+import { lanesFrom, sharedLanes } from '../modules/zone/lane-setup';
 import { timeline, timelineClock, timelineTransport, timelineSection, timelineCountIn, timelineMeter } from '../modules/timeline';
 import { takeStore } from '../modules/take-store';
 import { initTakeFiles, loadSavedTakes, takesNeedSaving } from '../modules/take-files';
@@ -99,7 +100,7 @@ function syncZoneInputPorts(midi: MIDIInstance): void {
   const claims = zoneInputClaims(zones.list);
   midi.zoneInputPorts = claims.ports;
   midi.zoneAllChannels = claims.allChannels;
-  midi.learningNote = () => zones.list.some((z) => z.midiLearnDrumSound !== null);
+  midi.learningNote = () => zones.list.some((z) => z.midiLearnDrumSound !== null || z.midiLearnDrumLaneIndex !== null);
   midi.selectDevices(midi.deviceIdInClock);
   zones.selectedInputPorts = midi.selectedInputPorts;
 }
@@ -242,6 +243,11 @@ function createZone(midi: MIDIInstance, zoneData: any, freshId = false): Zone {
   // takes come with scene and zone files (never with localStorage or undo snapshots)
   const fromFile = Take.listFrom(zoneData.takes);
   if (fromFile.length || migrated.length) takeStore.merge(zone.id, [...migrated, ...fromFile]);
+  // the drum lanes' names, notes and channels, shared by the arrangements (put together from them in older scenes)
+  zone.laneSetup = Array.isArray(zoneData.lane_setup) ? lanesFrom(zoneData.lane_setup) : sharedLanes(zone.arrangements);
+  if (typeof zoneData.lane_kit?.id == 'string' && typeof zoneData.lane_kit?.name == 'string') {
+    zone.laneKit = { id: zoneData.lane_kit.id.slice(0, 200), name: zoneData.lane_kit.name.slice(0, 200) };
+  }
   zone.loadArrangement(zones.arrangementIndex || 0);
   // the cards' folds; scenes from before them open the panels of what is switched on
   zone.show_seq_panel = typeof zoneData.show_seq_panel === 'boolean' ? zoneData.show_seq_panel : zone.sequence.active;
@@ -1229,6 +1235,12 @@ document.addEventListener('DOMContentLoaded', function () {
           view.drumNoteLearned(learning, data[1], playedOnKeys(midi, sourcePortId, data[0] & 0x0f, learning) ? null : data[0] & 0x0f);
           return;
         }
+        // ... or a drum sequence's lane
+        const lanes = zones.list.find((z) => z.midiLearnDrumLaneIndex !== null);
+        if (lanes) {
+          view.laneLearned(lanes, data[1], playedOnKeys(midi, sourcePortId, data[0] & 0x0f, lanes) ? null : data[0] & 0x0f);
+          return;
+        }
       }
       if (
         !isMackiePort &&
@@ -1338,10 +1350,10 @@ document.addEventListener('DOMContentLoaded', function () {
             undoHistory.endGesture(JSON.stringify(zones));
           }, 700);
         }
-        const recording = zone.sequence.isLiveRecording || zone.sequence.isHotRecordingNotes;
+        const recording = zone.sequence.isLiveRecording || zone.sequence.isHotRecordingNotes || (zone.sequence.isDrumSequence && zone.sequence.hasSelection);
         if (recording && msgtype === MIDI.MESSAGE.NOTE_ON && data[2] > 0) {
           if (recordTakeTimer === null) {
-            const label = zone.sequence.isLiveRecording ? 'Live Recording' : 'Record Notes';
+            const label = zone.sequence.isDrumSequence ? 'Step Pitch' : zone.sequence.isLiveRecording ? 'Live Recording' : 'Record Notes';
             undoHistory.startGesture(JSON.stringify(zones), labelForZone(zone, index, label));
           } else {
             clearTimeout(recordTakeTimer);
@@ -1373,16 +1385,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 ccInInput.classList.add('midi-learn-flash');
                 setTimeout(() => ccInInput.classList.remove('midi-learn-flash'), 300);
               }
-            }
-          });
-        } else if (resultMessage == 'updateDrumLaneNote') {
-          requestAnimationFrame(() => {
-            view.updateValuesForZone(index);
-            // Flash the input to show MIDI learn was successful
-            const input = document.querySelector(`#zone${index} input.midi-learn-active`) as HTMLInputElement;
-            if (input) {
-              input.classList.add('midi-learn-flash');
-              setTimeout(() => input.classList.remove('midi-learn-flash'), 300);
             }
           });
         }

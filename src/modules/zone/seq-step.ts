@@ -2,6 +2,12 @@ import { Note } from './note';
 import { SeqStepJSON } from './interfaces';
 import { ParamLock, parseLocks } from './param-locks';
 
+/** A step's pitch is at most this many semitones from its lane's note */
+export const MAX_STEP_PITCH = 48;
+
+export const clampPitch = (v: unknown): number =>
+  typeof v === 'number' && isFinite(v) ? Math.max(-MAX_STEP_PITCH, Math.min(MAX_STEP_PITCH, Math.round(v))) : 0;
+
 export class SeqStep {
   notesArray: Note[] = [];
   lastPlayedArray: Note[] = [];
@@ -10,6 +16,8 @@ export class SeqStep {
   condition = 0;
   played = 0;
   gateLength = 1;
+  /** Drum lanes: semitones from the lane's note */
+  pitch = 0;
   ratchetCount = 1;
   ratchetResolution = 6;
   ratchetVelocityDelta = 0;
@@ -31,6 +39,7 @@ export class SeqStep {
     // Only when used, so scenes without locks stay as they were
     if (this.locks.length > 0) json.locks = this.locks;
     if (this.slide) json.slide = true;
+    if (this.pitch) json.pitch = this.pitch;
     return json;
   }
 
@@ -64,6 +73,7 @@ export class SeqStep {
       // Own copies, validated: steps come from scene files and the clipboard too
       result.locks = parseLocks(cloneStep.locks);
       result.slide = cloneStep.slide === true;
+      result.pitch = clampPitch(cloneStep.pitch);
     }
     result.lastPlayedArray = [];
     return result;

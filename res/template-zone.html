@@ -356,6 +356,17 @@
       >
         <i class="material-icons">piano</i><span class="head-word">Piano roll</span>
       </div>
+      <div class="lane-kit-box">
+        <div
+          class="action menu-button lane-kit"
+          title="The kit: names, notes and channels for all lanes at once, for every arrangement (• : changed since)"
+          data-contextclick
+          data-contextmenu="lanekit:${index}"
+        >
+          <span class="label">Kit</span><span class="lane-kit-name"></span><i class="material-icons">expand_more</i>
+        </div>
+        <input type="text" class="lane-kit-save" placeholder="Name the kit, then Enter" spellcheck="false" hidden />
+      </div>
       <div style="flex-grow: 1"></div>
       <div class="card-swing">
         <div class="label">Swing</div>
@@ -378,6 +389,14 @@
       <div class="step-controls">
         <div class="stepmarker listen-indicator"></div>
         <div class="step-notes"></div>
+        <div class="step-pitch">
+          <div class="label">Pitch</div>
+          <div class="oct-step">
+            <a data-action="${index}:seq_step_pitch:-1" title="A semitone lower (⇧-click: an octave)">−</a>
+            <a class="pitch-now" data-action="${index}:seq_step_pitch:0" title="Semitones from the lane's note: play a key to set it (click: back to 0)">0</a>
+            <a data-action="${index}:seq_step_pitch:1" title="A semitone higher (⇧-click: an octave)">+</a>
+          </div>
+        </div>
         <div class="label">Velocity</div>
         <div class="percent-holder">
           <input

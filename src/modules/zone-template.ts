@@ -116,7 +116,9 @@ export function getHTML(zone: ZoneType, zoneindex: number): string {
           <input class="lane-label" type="text" maxlength="5" placeholder="${ln + 1}" title="Name this lane" data-change="${index}:seq_drum_lane_label:${ln}" tabindex="-1"/>
           <div class="lane-controls-ext">
             <div class="lane-ctrl-label">Note</div>
-            <div class="val"><input type="number" min="0" max="127" title="The note this lane plays (0–127)" value="${36 + ln}" data-change="${index}:seq_drumlane_note:${ln}"/></div>
+            <div class="val"><input type="number" min="0" max="127" class="lane-note" title="The note this lane plays (0–127)" value="${36 + ln}" data-change="${index}:seq_drumlane_note:${ln}"/></div>
+            <div class="lane-ctrl-label">Ch</div>
+            <div class="val"><input type="number" class="lane-ch" min="1" max="16" title="The lane's channel; empty: the zone's (drum machines with a channel per track)" data-change="${index}:seq_drumlane_channel:${ln}" tabindex="-1"/></div>
             <div class="lane-ctrl-label">Len</div>
             <div class="val lane-len-wrap"><input type="number" class="lane-steps" min="1" max="${Sequence.MAX_STEPS_DRUMS}" value="16" title="Steps in this lane" data-change="${index}:seq_drum_lane_steps:${ln}" tabindex="-1"/></div>
             <div class="lane-toolbar">
@@ -140,7 +142,7 @@ export function getHTML(zone: ZoneType, zoneindex: number): string {
       const stepId = Sequence.getIdForDrumStep(ln, i);
       drumLanes += `<div class="step" data-action="${index}:seq_drumstep_select:${stepId}" data-dblclickaction="${index}:seq_clear_step:${stepId}" data-dragselect="${stepId}" data-contextmenu="${index}:seq_copy_step:${stepId},${index}:seq_paste_step:${stepId},-,${index}:seq_clear_step:${stepId},${index}:seq_clear_locks:${stepId}">${
         `<span class="beat-num">${i + 1}</span>`
-      }<span class="material-icons chance-mark">casino</span><span class="lock-dot"></span></div>`;
+      }<span class="material-icons chance-mark">casino</span><span class="lock-dot"></span><span class="pitch-mark"></span></div>`;
     }
     drumLanes += '</div>';
   }

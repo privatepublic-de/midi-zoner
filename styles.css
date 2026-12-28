@@ -3501,6 +3501,46 @@ body.track-view:not(.minimized) #zones > .zone .arp-settings {
   clip-path: polygon(0 0, 100% 0, 100% 100%);
 }
 
+/* Drum steps: semitones from the lane's note, in the place of the step's number */
+.seq .grid .step .pitch-mark {
+  display: none;
+}
+.seq .grid .step.active[data-pitch] .pitch-mark {
+  display: flex;
+  position: absolute;
+  inset: 0;
+  align-items: center;
+  justify-content: center;
+  font-size: 12px;
+  font-weight: 600;
+  letter-spacing: -0.2px;
+  pointer-events: none;
+}
+/* above the ratchet's ticks, under the chance mark */
+.seq .grid .step.active[data-pitch][data-rc] .pitch-mark {
+  bottom: 5px;
+  font-size: 11px;
+}
+.seq .grid .step.active[data-pitch][data-chance] .pitch-mark {
+  top: 8px;
+  font-size: 11px;
+  line-height: 1;
+}
+.seq .grid .step.active[data-pitch][data-chance][data-rc] .pitch-mark {
+  top: 7px;
+  font-size: 9px;
+}
+.seq .grid .step.active[data-pitch][data-chance] .chance-mark {
+  margin-top: 1px;
+  font-size: 8px;
+  line-height: 8px;
+  width: 8px;
+  height: 8px;
+}
+.seq .grid .step.active[data-pitch] .beat-num {
+  display: none;
+}
+
 /* While running: a conditional step that skips this cycle fades back, one that
    plays gets a green condition mark (see Sequence.conditionOutcome). */
 .seq .grid .step.active.cond-skips {
@@ -4982,9 +5022,11 @@ body:not(.track-view):not(.minimized) #zones > .zone.fold-seq > .seq.steps-edite
   .lane-ctrl-label {
     font-size: var(--fs-sm);
   }
-  .lane-len-wrap input {
-    width: 34px;
+  .lane-controls-ext .val input {
+    width: 36px;
+    min-width: 0;
   }
+  .lane-ch::placeholder { color: var(--slate-dim); opacity: 0.6; }
 
   .drum-lane.disabled {
     opacity: 0.33;
@@ -5078,6 +5120,41 @@ body:not(.track-view):not(.minimized) #zones > .zone.fold-seq > .seq.steps-edite
   display: none;
 }
 
+
+/* the lanes' kit menu and a drum step's pitch: only for drum lanes */
+.lane-kit-box,
+.step-pitch {
+  display: none;
+}
+.drumSequencer .lane-kit-box {
+  display: block;
+}
+.drumSequencer .step-pitch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  &.off { opacity: 0.3; pointer-events: none; }
+  > .oct-step { display: flex; }
+  .oct-step > .pitch-now { width: 28px; color: var(--text-base-color); font-weight: 600; font-variant-numeric: tabular-nums; }
+}
+.zone .lane-kit {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 220px;
+  padding: 0 4px 0 8px;
+  border-radius: var(--radius);
+  > .lane-kit-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+}
+.zone .lane-kit-save {
+  position: absolute;
+  top: 0;
+  right: 0;
+  box-sizing: border-box;
+  width: 180px;
+  height: 100%;
+}
 
 .step-controls.ratchet-off .ratchet-param {
   opacity: 0.3;
@@ -8800,6 +8877,9 @@ body:not(.track-view):not(.minimized) #zones > .zone {
     position: absolute;
     top: 0;
   }
+  &.drumSequencer > .seq .seqtools > :is(.seq_record_live, .seq-pianoroll) { display: none; }
+  > .seq .seqtools > .lane-kit-box { position: absolute; top: 0; right: 0; }
+  > .seq .lane-kit { height: 22px; font-size: 13px; }
   > .seq .seqtools > .seq-pianoroll { right: 0; width: 72px; }
   > .seq .seqtools > .seq_record_live { right: 77px; width: 44px; }
   /* Arp: Swing and Transpose are its last row, on the same columns (Hold is in the card's row) */

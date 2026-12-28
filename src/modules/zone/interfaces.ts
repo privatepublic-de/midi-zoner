@@ -126,6 +126,8 @@ export interface SeqStepJSON {
   ratchetVelocityDelta?: number;
   locks?: ParamLock[];
   slide?: boolean;
+  /** Drum lanes: semitones from the lane's note */
+  pitch?: number;
 }
 
 export interface DrumLaneJSON {
@@ -135,6 +137,8 @@ export interface DrumLaneJSON {
   solo?: boolean;
   length?: number;
   label?: string;
+  /** 1–16; missing: the zone's */
+  channel?: number;
 }
 
 // Retained for loading legacy scene files that used the 4-layer structure
@@ -231,6 +235,8 @@ export interface SequenceJSON {
   drum_lanes: DrumLaneJSON[];
   /** Chord hints: the steps aren't played, they hint chords to the zones following this one */
   hints?: boolean;
+  /** This arrangement's drum lanes keep their own names, notes and channels (lane-setup.ts) */
+  own_lanes?: boolean;
 }
 
 export interface ZoneArrangementJSON {
@@ -322,6 +328,9 @@ export interface ZoneJSON {
   /** a drums zone's kit (drum-kit.ts kitJSON(); untrusted: kitFrom()) and the kit file it came from */
   drum_kit?: { sounds: { note: number; channel?: number }[] };
   drum_map?: { id: string; name: string } | null;
+  /** the drum sequence's lanes (lane-setup.ts, untrusted: lanesFrom()) and the kit they were set from */
+  lane_setup?: { label: string; note: number; channel?: number }[];
+  lane_kit?: { id: string; name: string };
   // Index of the controller page the zone shows
   cc_page?: number;
   /** Plays chords or a bass line to another zone's line (chord-settings.ts ChordRole) */

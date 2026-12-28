@@ -11,7 +11,7 @@ import { MpeMode } from '../zone/mpe';
 import { Sequence } from '../zone/sequence';
 import { ZONES_CHANGED_EVENT, UPDATE_ZONE_VIEW_EVENT, TEMPO_CHANGED_EVENT } from '../zone/interfaces';
 import { Note } from '../zone/note';
-import { showStepProperties } from './step-marks';
+import { showStepProperties, pitchLabel } from './step-marks';
 
 import { initToast, toast } from './toast';
 import { NumberInputController } from './number-input-controller';
@@ -23,6 +23,7 @@ import {
 } from './actions';
 import { closeCCEditor, initCCEditor, isCCEditorOpen, refreshCCEditor } from './cc-editor';
 import { initPianoRoll } from './piano-roll';
+import { initLaneKit, initLaneKitName, laneKitMenu, showLaneKit } from './lane-kit';
 import { drumNoteLearned, followersOf, initChords, chordsTick, chordsTransport, chordsPause, chordsPanic, chordsLineLoopChanged, chordsMenu, renderChordBlock, keepChords, alignToLine, updateChordChips, updateLineBar, playChords, refreshChordsSheet } from './chords';
 import { initTrackView, isTrackView, setTrackView, followTrack, updateLoopChips, invalidateTrackView, beginTakeLoops } from './track-view';
 import { takeStore } from '../take-store';
@@ -148,6 +149,8 @@ const VIEW_ONLY_ACTIONS = new Set([
   'zone_fold_arp',
   'zone_fold_chords',
   'zone_fold_thru',
+  // (it commits a step of its own where it changes the zone)
+  'seq_lane_kit_file',
   'cc_toggle',
   'iorouting_toggle',
   'iorouting_input'
@@ -294,6 +297,16 @@ function initController({
       invalidateTrackView();
     },
     meter: () => meterOf(zones.arrangementIndex)
+  });
+  initLaneKit({
+    zones: () => zones.list,
+    commit: (zoneindex, label, change) => {
+      undoHistory.beforeAction(JSON.stringify(zones), labelForZone(zones.list[zoneindex], zoneindex, label));
+      change();
+      updateValuesForZone(zoneindex);
+      triggerSave();
+    },
+    refresh: (zoneindex) => updateValuesForZone(zoneindex)
   });
   setMenuHandler(contextHandler);
   initCCEditor({
@@ -697,6 +710,22 @@ function selectorMenu(spec: string): string[] {
   return (c?.discreteValues ?? []).map((_, i) => `${zoneindex}:cc_select_value:${ccindex}:${i}`);
 }
 
+/** A note came in while a drum lane's Note field was focused: the lane plays it, on channel `ch` (0–15, null: as set) */
+function laneLearned(zone: ZoneType, note: number, ch: number | null): void {
+  const lane = zone.midiLearnDrumLaneIndex;
+  zone.midiLearnDrumLaneIndex = null;
+  const index = zones.list.indexOf(zone);
+  if (lane === null || index < 0) return;
+  // the zone's own channel stays "the zone's" (an empty field), so it follows the zone
+  zone.setLane(lane, ch === null ? { note } : { note, channel: ch === zone.channel ? -1 : ch });
+  updateValuesForZone(index);
+  triggerSave();
+  // Flash the input to show MIDI learn was successful
+  const input = document.querySelector(`#zone${index} input.midi-learn-active`);
+  input?.classList.add('midi-learn-flash');
+  setTimeout(() => input?.classList.remove('midi-learn-flash'), 300);
+}
+
 function meterOf(arrIndex: number): Meter {
   return zones.meters?.[arrIndex] ?? DEFAULT_METER;
 }
@@ -783,6 +812,8 @@ function contextHandler(ev: MouseEvent): void {
           ? selectorMenu(act)
           : act.startsWith('meters:')
             ? meterMenu(act)
+            : act.startsWith('lanekit:')
+              ? laneKitMenu(parseInt(act.slice(8)))
             : act.startsWith('loopmpe:')
               ? loopMpeMenu(parseInt(act.slice(8)))
               : act.startsWith('chords:')
@@ -1171,7 +1202,9 @@ function appendZone(zone: ZoneType, index: number): void {
     e.addEventListener('blur', actionHandler as EventListener);
   });
 
-  // MIDI learn for drum lane note inputs
+  initLaneKitName(zone);
+
+  // MIDI learn for drum lane note inputs (taken in app.ts, laneLearned())
   DOM.all(
     `#zone${index} input[data-change^="${index}:seq_drumlane_note:"]`
   ).forEach((e) => {
@@ -1549,6 +1582,7 @@ function updateValuesForZone(index: number): void {
         (
           zone.elements.get('.drum-step-container') as HTMLElement
         )?.style.setProperty('--drum-lanes', String(sequence.drumLanes));
+        showLaneKit(zone);
         const drumLaneSoloCount = sequence.getDrumLaneSoloCount();
         for (
           let laneIndex = 0;
@@ -1586,7 +1620,10 @@ function updateValuesForZone(index: number): void {
             `input[data-change="${index}:seq_drumlane_note:${laneIndex}"]`
           ) as HTMLInputElement;
           numberElement.value = String(lane.note);
-          numberElement.title = 'The lane plays ' + Note.display(lane.note);
+          numberElement.title = `The lane plays ${Note.display(lane.note)}. Click, then hit the pad on the drum machine: its note and channel are taken (a key on your keyboard: the note only)`;
+          const chEl = zone.elements.get(`.lane${laneIndex} .lane-ch`) as HTMLInputElement;
+          chEl.value = lane.channel >= 0 ? String(lane.channel + 1) : '';
+          chEl.placeholder = String(zone.channel + 1);
           const laneStepsEl = zone.elements.get(
             `input[data-change="${index}:seq_drum_lane_steps:${laneIndex}"]`
           ) as HTMLInputElement | null;
@@ -1611,7 +1648,7 @@ function updateValuesForZone(index: number): void {
               const step = lane.steps[stepIndex];
               // A step with locks only is no hit: it shows its lock mark
               DOM.switchClass(stepElement, step != null && step.notesArray.length > 0, 'active');
-              showStepProperties(stepElement as HTMLElement, step ?? null);
+              showStepProperties(stepElement as HTMLElement, step ?? null, lane);
               if (
                 sequence.selectedStepNumbers.has(
                   Sequence.getIdForDrumStep(laneIndex, stepIndex)
@@ -1668,6 +1705,13 @@ function updateValuesForZone(index: number): void {
         }
         if (sequence.stepAdvance) {
           zone._$('.seq-step-advance')?.classList.add('selected');
+        }
+        if (sequence.isDrumSequence) {
+          // the selected hits' pitch ("…" when they differ: − and + move each)
+          const pitches = sequence.selectedSteps.filter((st) => st?.notesArray.length).map((st) => st!.pitch);
+          const now = zone._$('.pitch-now');
+          if (now) now.textContent = pitches.some((p) => p !== pitches[0]) ? '…' : pitchLabel(pitches[0] ?? 0);
+          zone._$('.step-pitch')?.classList.toggle('off', pitches.length === 0);
         }
         const step = sequence.selectedStep;
         if (step && step.length > 0) {
@@ -2180,6 +2224,7 @@ export {
   chordsPanic,
   playChords,
   drumNoteLearned,
+  laneLearned,
   setToggleBoundary,
   selectArrangement,
   switchZonesToArrangement,

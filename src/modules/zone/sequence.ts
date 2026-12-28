@@ -1,8 +1,9 @@
 import { hashRoll, randomSeed } from '../prng';
 import MIDI from '../midi';
 import { Note } from './note';
-import { SeqStep } from './seq-step';
+import { SeqStep, clampPitch } from './seq-step';
 import { DrumLane } from './drum-lane';
+import { defaultLane } from './lane-setup';
 import { DIV_TICKS, DivTick, swingOffsetMs } from './seq-layer';
 import { SequenceJSON, StepCondition, UPDATE_ZONE_VIEW_EVENT } from './interfaces';
 import type { Zone } from './zone-class';
@@ -50,6 +51,8 @@ export class Sequence {
   isLiveRecording = false;
   isDrumSequence = false;
   drumLanes = 4;
+  /** The lanes' names, notes and channels are this arrangement's own, not the zone's (lane-setup.ts) */
+  ownLanes = false;
   /**
    * Chord hints (melodic only): the steps aren't played; each step with notes that plays (its
    * condition and chance as usual) hints a chord for its length to the chords and bass zones
@@ -94,7 +97,8 @@ export class Sequence {
       isDrumSequence: this.isDrumSequence,
       drumLanes: this.drumLanes,
       drum_lanes: this.drum_lanes,
-      ...(this.chordHints ? { hints: true } : {})
+      ...(this.chordHints ? { hints: true } : {}),
+      ...(this.ownLanes ? { own_lanes: true } : {})
     };
   }
 
@@ -233,7 +237,25 @@ export class Sequence {
     return !this.isStepEmpty(index);
   }
 
+  /** Moves the selected drum steps' pitch, or sets it (semitones from the lane's note) */
+  setPitchOnSelected(pitch: (step: SeqStep, lane: DrumLane) => number): void {
+    this.selectedStepNumbers.forEach((n) => {
+      const step = this.stepAt(n);
+      if (!step?.notesArray.length) return;
+      const lane = this.getDrumLane(Sequence.getLaneAndStepIndexForDrumStepId(n)[0]);
+      // within the MIDI notes, so a press always changes what sounds
+      step.pitch = clampPitch(Math.max(-lane.note, Math.min(127 - lane.note, pitch(step, lane))));
+    });
+  }
+
   recordNote(note: Note, inCount: number): void {
+    if (this.isDrumSequence) {
+      // a key you play sets the selected steps' pitch
+      if (!this.hasSelection) return;
+      this.setPitchOnSelected((_, lane) => note.number - lane.note);
+      this.updateZoneView();
+      return;
+    }
     if (
       !this.isHotRecordingNotes &&
       this.isLiveRecording &&
@@ -283,6 +305,7 @@ export class Sequence {
   }
 
   noteReleased(noteNumber: number, count: number): void {
+    if (this.isDrumSequence) return;
     const pending = this.liveNoteSteps.get(noteNumber);
     if (pending) {
       const step = this.steps[pending.stepIndex];
@@ -349,8 +372,9 @@ export class Sequence {
                 const [laneNr] = Sequence.getLaneAndStepIndexForDrumStepId(
                   this.selectedStepNumber
                 );
-                const lane = this.getDrumLane(laneNr);
-                noteString = `#${lane.note} (${Note.display(lane.note)})`;
+                const step = this.selectedStep;
+                const pitch = step ? this.getDrumLane(laneNr).pitchOf(step) : 0;
+                noteString = `#${pitch} (${Note.display(pitch)})`;
               } else {
                 noteString = Note.display(note.number);
               }
@@ -391,13 +415,13 @@ export class Sequence {
       for (let i = this.ratchetQueue.length - 1; i >= 0; i--) {
         const ev = this.ratchetQueue[i];
         if (ev.noteOnPos === -1 && pos >= ev.noteOffPos) {
-          this.feedNote(MIDI.MESSAGE.NOTE_OFF, ev.note.channel, ev.note.number, 0);
+          this.feedNote(MIDI.MESSAGE.NOTE_OFF, ev.note, 0);
           this.ratchetQueue.splice(i, 1);
         }
       }
       for (const ev of this.ratchetQueue) {
         if (ev.noteOnPos !== -1 && pos >= ev.noteOnPos) {
-          this.feedNote(MIDI.MESSAGE.NOTE_ON, ev.note.channel, ev.note.number, ev.note.velo);
+          this.feedNote(MIDI.MESSAGE.NOTE_ON, ev.note, ev.note.velo);
           ev.noteOnPos = -1;
         }
       }
@@ -410,7 +434,7 @@ export class Sequence {
         if (astep.length - 1 - astep.played === 0 && this.tickn >= offtick) {
           clearSteps.push(astep);
           for (const note of (astep.lastPlayedArray ?? [])) {
-            this.feedNote(MIDI.MESSAGE.NOTE_OFF, note.channel, note.number, note.velo);
+            this.feedNote(MIDI.MESSAGE.NOTE_OFF, note, note.velo);
           }
           if (astep.lastPlayedArray) astep.lastPlayedArray.length = 0;
         }
@@ -615,11 +639,12 @@ export class Sequence {
   }
 
   /** Feeds a sequencer note into the zone as if it came from an input (arp, routing). */
-  private feedNote(status: number, channel: number, number: number, velo: number, timestamp?: number): void {
-    this._midiMsgBuf[0] = status + channel;
-    this._midiMsgBuf[1] = number;
+  private feedNote(status: number, note: Note, velo: number, timestamp?: number): void {
+    this._midiMsgBuf[0] = status + note.channel;
+    this._midiMsgBuf[1] = note.number;
     this._midiMsgBuf[2] = velo;
-    this.zone.handleMidi(status, this._midiMsgBuf, true, timestamp);
+    if (note.lane !== undefined) this.zone.playLaneNote(note.lane, note.channel, this._midiMsgBuf, timestamp);
+    else this.zone.handleMidi(status, this._midiMsgBuf, true, timestamp);
   }
 
   /** The chance roll of a step in a cycle of this run (lane -1: the melodic sequence) */
@@ -747,7 +772,7 @@ export class Sequence {
   getDrumLane(lane: number): DrumLane {
     if (this.drum_lanes[lane] == null) {
       const nl = new DrumLane();
-      nl.note = lane + 36;
+      Object.assign(nl, this.ownLanes ? defaultLane(lane) : (this.zone.laneSetup[lane] ?? defaultLane(lane)));
       nl.length = this._length;
       this.drum_lanes[lane] = nl;
     }
@@ -808,7 +833,7 @@ export class Sequence {
       const remaining = (astep.length - 1 - astep.played) * this.ticks + offTick - this.tickn;
       for (const note of (astep.lastPlayedArray ?? [])) {
         if (ringOutNotes) {
-          this.zone.ringOutAfterTicks(note.number, remaining, () => this.releaseNote(note));
+          this.zone.ringOutAfterTicks(note.lane === undefined ? note.number : Note.laneRingKey(note.channel, note.number), remaining, () => this.releaseNote(note));
         } else {
           this.releaseNote(note);
         }
@@ -820,7 +845,7 @@ export class Sequence {
       if (ev.noteOnPos !== -1) continue; // not sounded yet
       if (ringOutNotes) {
         const note = ev.note;
-        this.zone.ringOutAfterTicks(note.number, ev.noteOffPos - this.currentPos, () => this.releaseNote(note));
+        this.zone.ringOutAfterTicks(note.lane === undefined ? note.number : Note.laneRingKey(note.channel, note.number), ev.noteOffPos - this.currentPos, () => this.releaseNote(note));
       } else {
         this.releaseNote(ev.note);
       }
@@ -833,7 +858,16 @@ export class Sequence {
   /** Send a note-off for a sequencer note through the zone (own buffer: may run inside another send). */
   private releaseNote(note: Note): void {
     const msg = Uint8Array.from([MIDI.MESSAGE.NOTE_OFF + note.channel, note.number, 0]);
-    this.zone.handleMidi(MIDI.MESSAGE.NOTE_OFF, msg, true);
+    if (note.lane !== undefined) this.zone.playLaneNote(note.lane, note.channel, msg);
+    else this.zone.handleMidi(MIDI.MESSAGE.NOTE_OFF, msg, true);
+  }
+
+  /** What a step of a drum lane plays: the lane's note moved by the step's pitch, on the lane's channel */
+  private laneNote(laneIndex: number, step: SeqStep, velo: number): Note {
+    const lane = this.getDrumLane(laneIndex);
+    const note = new Note(lane.pitchOf(step), velo, lane.channel >= 0 ? lane.channel : this.zone.channel, this.zone.outputPortId);
+    note.lane = laneIndex;
+    return note;
   }
 
   /** Sends a played step's locks (once per step, with its swing; lane -1 = melodic) */
@@ -925,11 +959,9 @@ export class Sequence {
       const gateLen = Math.max(1, ratchetRes - 1);
       for (let hitIdx = 0; hitIdx < ratchetCount; hitIdx++) {
         const hitVelo = Math.max(1, Math.min(127, baseVelo + hitIdx * ratchetDelta));
-        const hitNote = new Note(lane.note, hitVelo);
-        hitNote.channel = this.zone.channel;
-        hitNote.portId = this.zone.outputPortId;
+        const hitNote = this.laneNote(laneIndex, step, hitVelo);
         if (hitIdx === 0) {
-          this.feedNote(MIDI.MESSAGE.NOTE_ON, hitNote.channel, hitNote.number, hitNote.velo, timestamp);
+          this.feedNote(MIDI.MESSAGE.NOTE_ON, hitNote, hitNote.velo, timestamp);
           this.ratchetQueue.push({ note: hitNote, noteOnPos: -1, noteOffPos: this.currentPos + gateLen });
         } else {
           const firePos = this.currentPos + hitIdx * ratchetRes;
@@ -940,10 +972,8 @@ export class Sequence {
       step.played = 0;
       this.activeSteps.push(step);
       const velo = step.notesArray[0].velo;
-      const note = new Note(lane.note, velo);
-      note.channel = this.zone.channel;
-      note.portId = this.zone.outputPortId;
-      this.feedNote(MIDI.MESSAGE.NOTE_ON, note.channel, note.number, note.velo, timestamp);
+      const note = this.laneNote(laneIndex, step, velo);
+      this.feedNote(MIDI.MESSAGE.NOTE_ON, note, note.velo, timestamp);
       (step.lastPlayedArray ??= []).push(note);
     }
   }
@@ -969,7 +999,7 @@ export class Sequence {
           note.portId = this.zone.outputPortId;
           note.velo = Math.max(1, Math.min(127, inote.velo + hitIdx * ratchetDelta));
           if (hitIdx === 0) {
-            this.feedNote(MIDI.MESSAGE.NOTE_ON, note.channel, note.number, note.velo, timestamp);
+            this.feedNote(MIDI.MESSAGE.NOTE_ON, note, note.velo, timestamp);
             this.ratchetQueue.push({ note, noteOnPos: -1, noteOffPos: this.currentPos + gateLen });
           } else {
             const firePos = this.currentPos + hitIdx * ratchetRes;
@@ -985,7 +1015,7 @@ export class Sequence {
         const note = Note.clone(inote);
         note.channel = this.zone.channel;
         note.portId = this.zone.outputPortId;
-        this.feedNote(MIDI.MESSAGE.NOTE_ON, note.channel, note.number, note.velo, timestamp);
+        this.feedNote(MIDI.MESSAGE.NOTE_ON, note, note.velo, timestamp);
         step.lastPlayedArray.push(note);
       }
     }

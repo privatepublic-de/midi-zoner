@@ -34,6 +34,7 @@ import { NoteDisplay } from './note-display';
 import { NoteHistory, timeline, nowTick } from '../timeline';
 import { ChordRole, ChordSettings, ChordPlan, DEFAULT_CHORD_SETTINGS, chordSettingsFrom, rhythmFor, chordPlanFrom } from './chord-settings';
 import { DIV_TICKS, DivTick, PPQ, swingOffsetMs } from './seq-layer';
+import { LaneSetup, defaultLane, laneJSON, laneUsed, lanesAgree, sameLane, setupOf, LANE_COUNT } from './lane-setup';
 import { DrumKit, GM_KIT, copyKit, kitJSON, kitFrom } from './drum-kit';
 import {
   ParamLocks,
@@ -177,6 +178,10 @@ export class Zone {
   /** A drums zone's kit (zone-global): the note and channel of each sound, and the kit file it came from */
   drumKit: DrumKit = copyKit(GM_KIT);
   drumMap: { id: string; name: string } | null = null;
+  /** The drum sequence's lanes on the device: name, note and channel, shared by the arrangements (lane-setup.ts) */
+  laneSetup: LaneSetup[] = Array.from({ length: LANE_COUNT }, (_, i) => defaultLane(i));
+  /** The kit file the lanes were set from ('lanes' for one channel per lane) */
+  laneKit: { id: string; name: string } | null = null;
   /** Armed by a kit row's Learn: the next note played on any input sets that sound's note */
   midiLearnDrumSound: number | null = null;
   /** drum hits sounding: sound → the note and channel they went out on (a kit edited meanwhile hangs nothing) */
@@ -194,6 +199,7 @@ export class Zone {
   pitchbend = true;
   euclid_hits = 5;
   euclid_length = 8;
+  /** A drum lane's Note field is focused: the next note played sets the lane's note (and a pad's channel) */
   midiLearnDrumLaneIndex: number | null = null;
   /** Armed by the controller editor's Learn button: the next incoming CC is learned */
   midiLearnCC = false;
@@ -389,6 +395,8 @@ export class Zone {
       cc_page: this.ccPage,
       ...(this.chords ? { chords: this.chords } : {}),
       ...(this.chords?.part === 'drums' ? { drum_kit: kitJSON(this.drumKit), drum_map: this.drumMap } : {}),
+      ...(this.laneSetup.some((s, i) => !sameLane(s, defaultLane(i))) || this.sequence.isDrumSequence ? { lane_setup: this.laneSetup.map(laneJSON) } : {}),
+      ...(this.laneKit ? { lane_kit: this.laneKit } : {}),
       ...(this.playTake ? { play_take: this.playTake } : {}),
       arrangements: this.arrangements
     };
@@ -516,9 +524,60 @@ export class Zone {
     seq.drum_lanes = ((sd as any).drum_lanes || []).map((lane: any) =>
       lane ? DrumLane.from(lane, seq._length) : lane
     );
+    seq.ownLanes = (sd as any).own_lanes === true;
     this.sequence = seq;
+    this.applyLaneSetup();
     // Switched while playing: the new arrangement's locks start from the controllers' values
     if (this.midi.isClockRunning && seq.active) this.paramLocks.start(seq.lockedAddresses());
+  }
+
+  /** The shared lane setup into this arrangement's lanes, unless it keeps its own */
+  applyLaneSetup(): void {
+    if (this.sequence.ownLanes) return;
+    this.sequence.drum_lanes.forEach((lane, i) => lane && this.laneSetup[i] && Object.assign(lane, this.laneSetup[i]));
+  }
+
+  /** A lane's name, note or channel changed: for every arrangement, or only this one where it keeps its own */
+  setLane(i: number, change: Partial<LaneSetup>): void {
+    const lane = this.sequence.getDrumLane(i);
+    Object.assign(lane, change);
+    if (!this.sequence.ownLanes) this.laneSetup[i] = setupOf(lane);
+  }
+
+  /** A kit for the lanes: what it says about each (null: the lane stays) */
+  setLanes(lanes: (Partial<LaneSetup> | null)[]): void {
+    const seq = this.sequence;
+    lanes.forEach((l, i) => {
+      if (!l) return;
+      if (seq.ownLanes) Object.assign(seq.getDrumLane(i), l);
+      else Object.assign(this.laneSetup[i], l);
+    });
+    // an arrangement with lanes of its own joins the others once they are the same
+    if (seq.ownLanes && lanesAgree(seq.drum_lanes, this.laneSetup)) seq.ownLanes = false;
+    this.applyLaneSetup();
+  }
+
+  /**
+   * The lanes were replaced as a whole (pasted, made from a take): they become the shared
+   * setup when no other arrangement plays the lanes it has, else this arrangement keeps them as its
+   * own, so the others sound as before
+   */
+  adoptLanes(): void {
+    const seq = this.sequence;
+    if (!lanesAgree(seq.drum_lanes, this.laneSetup)) {
+      const others = this.arrangements.some(
+        (a, i) => i !== this.currentArrangementIndex && !!a?.sequence && !a.sequence.own_lanes && a.sequence.drum_lanes?.some(laneUsed)
+      );
+      if (others) {
+        seq.ownLanes = true;
+        return;
+      }
+      seq.drum_lanes.forEach((lane, i) => {
+        if (lane && laneUsed(lane)) this.laneSetup[i] = setupOf(lane);
+      });
+    }
+    seq.ownLanes = false;
+    this.applyLaneSetup();
   }
 
   /** The sequencer was switched on or off */
@@ -734,7 +793,10 @@ export class Zone {
     // A still-sounding note of the same pitch is released before it is struck again,
     // so its late note-off cannot cut the new note
     if (noteOn) {
-      if (this.ringOuts.size > 0) this.fireRingOut(msg[1]);
+      if (this.ringOuts.size > 0) {
+        this.fireRingOut(msg[1]);
+        this.fireRingOut(Note.laneRingKey(msg[0] & 0x0f, msg[1]));
+      }
       if (this.arp.lastStrumNotes.length > 0) {
         this.releaseSoundingArpPitch(msg[1], msg[0] & 0x0f, portId);
       }
@@ -744,8 +806,8 @@ export class Zone {
     // a drums zone's history is by sound (playDrum()), the lane's rows
     if (this.chords?.part === 'drums') {
       // nothing
-    } else if (noteOn) this.noteHistory.noteOn(msg[1], msg[2], live || this.takeLive, this.takeLive);
-    else if (status === MIDI.MESSAGE.NOTE_ON || status === MIDI.MESSAGE.NOTE_OFF) this.noteHistory.noteOff(msg[1]);
+    } else if (noteOn) this.noteHistory.noteOn(msg[1], msg[2], live || this.takeLive, this.takeLive, this.laneSending);
+    else if (status === MIDI.MESSAGE.NOTE_ON || status === MIDI.MESSAGE.NOTE_OFF) this.noteHistory.noteOff(msg[1], this.laneSending);
     if (!noteOn || this.ledTimer !== null) return;
     const body = document.body.classList;
     if (!body.contains('minimized') && !body.contains('track-view')) return;
@@ -803,7 +865,7 @@ export class Zone {
 
   /**
    * An incoming message (or a note from the sequencer/takes). Returns what the view
-   * must do: 'updateCC[:index]', 'midiLearn:index', 'lockCC' or 'updateDrumLaneNote'
+   * must do: 'updateCC[:index]', 'midiLearn:index', or 'lockCC'
    */
   handleMidi(
     message: number,
@@ -817,6 +879,28 @@ export class Zone {
     const slid = this.slideResult;
     this.slideResult = undefined;
     return result || slid;
+  }
+
+  /** The drum lane whose hit is going through handleMidi() (-1: none) */
+  private laneSending = -1;
+
+  /**
+   * A drum lane's hit or its end (message: note-on/off, pitch, velocity) on channel `ch`. It goes
+   * the way of every sequencer note, but is kept apart by its lane: lanes may share a pitch, each
+   * on its own channel (a Digitakt plays every track at C4)
+   */
+  playLaneNote(lane: number, ch: number, data: Uint8Array, timestamp?: number): void {
+    this.laneSending = lane;
+    try {
+      this.handleMidi(data[0] & 0xf0, data, true, timestamp, ch);
+    } finally {
+      this.laneSending = -1;
+    }
+  }
+
+  /** Where a sounding note is kept in seqActiveNotes: by pitch, a drum lane's by lane too unless it feeds the arp */
+  private laneSlot(pitch: number, feedsArp: boolean): number {
+    return this.laneSending < 0 || feedsArp ? pitch : (this.laneSending + 1) * 128 + pitch;
   }
 
   /** What playing the controllers from MPE slide needs the view to do (see handleMidi) */
@@ -890,20 +974,6 @@ export class Zone {
       switch (message) {
         case MIDI.MESSAGE.NOTE_OFF:
         case MIDI.MESSAGE.NOTE_ON:
-          // Handle drum lane MIDI learn - capture note number when input has focus
-          if (
-            message === MIDI.MESSAGE.NOTE_ON &&
-            data[2] > 0 &&
-            this.midiLearnDrumLaneIndex !== null &&
-            this.sequence.isDrumSequence
-          ) {
-            const lane = this.sequence.getDrumLane(this.midiLearnDrumLaneIndex);
-            if (lane) {
-              lane.note = data[1];
-              this.midiLearnDrumLaneIndex = null;
-              return 'updateDrumLaneNote';
-            }
-          }
           let key = data[1];
           const srcKey = key;
           // Vel% and Fixed Vel shape the strike; a note-off's (release) velocity, e.g. a
@@ -925,12 +995,14 @@ export class Zone {
                 velo = this.fixedvel_value || 127;
               }
               const outevent = new Uint8Array(data);
+              // a drum lane on a channel of its own plays beside a key you hold at its pitch
+              const onHeldChannel = this.laneSending < 0 || loopChannel === this.channel;
               if (message == MIDI.MESSAGE.NOTE_ON) {
                 this.convertNote2CC(key, velo);
                 // Don't let the sequencer retrigger a note the user is already
                 // holding live; their held note keeps sounding uninterrupted.
                 const heldByLiveInput =
-                  fromSequencer && this.midiActiveNotes[srcKey] != null;
+                  fromSequencer && this.midiActiveNotes[srcKey] != null && onHeldChannel;
                 const passThrough = !isArpActive && !heldByLiveInput;
                 // MPE pass-through keeps the key's channel unless a loop note plays on it
                 // (routeLive); notes the arp plays don't own it, so the arp drops their expression
@@ -968,7 +1040,8 @@ export class Zone {
                 // A still-open previous note in this slot (e.g. an overlapping
                 // sequencer step retriggering the same pitch) would otherwise be
                 // orphaned in activeNotes and drawn forever as a stuck ghost note.
-                const previousNote = activeNoteSlots[srcKey];
+                const slot = this.laneSlot(srcKey, isArpActive);
+                const previousNote = activeNoteSlots[slot];
                 if (previousNote) {
                   // Sounding on another channel (MPE Pass through: two loop notes of one
                   // pitch on member channels of their own), it ends here: the slot's later
@@ -983,7 +1056,7 @@ export class Zone {
                   }
                   this.removeNote(previousNote);
                 }
-                activeNoteSlots[srcKey] = playNote;
+                activeNoteSlots[slot] = playNote;
                 this.addNote(playNote);
                 if (fromMidiInput) {
                   if (velo > 0) this.recordTakeNote(key, velo, mpeMember ? mpeCh : -1);
@@ -1002,15 +1075,18 @@ export class Zone {
                 const sourceActiveNotes = fromSequencer
                   ? this.seqActiveNotes
                   : this.midiActiveNotes;
-                const srcNote = sourceActiveNotes[srcKey];
+                let slot = this.laneSlot(srcKey, false);
+                // a drum lane's hit that fed the arp has the pitch's plain slot
+                if (!sourceActiveNotes[slot]) slot = srcKey;
+                const srcNote = sourceActiveNotes[slot];
                 // The sequencer defers to a note the user is holding live: it
                 // retires its own bookkeeping but never physically cuts it. A
                 // live key release always cuts the note regardless of what the
                 // sequencer is doing, since that's the user's direct action.
                 const heldByLiveInput =
-                  fromSequencer && this.midiActiveNotes[srcKey] != null;
+                  fromSequencer && this.midiActiveNotes[srcKey] != null && onHeldChannel;
                 if (srcNote) {
-                  sourceActiveNotes[srcKey] = null;
+                  sourceActiveNotes[slot] = null;
                   this.removeNote(srcNote);
                   if (!fromSequencer && this.sustain_state) this.pedalRinging.add(srcNote.number);
                   // Decided by whether the note-on went out, not by the current
@@ -1022,7 +1098,7 @@ export class Zone {
                     outevent[2] = velo;
                     this.sendOut(outevent, this.outputPortId);
                   }
-                } else {
+                } else if (this.laneSending < 0) {
                   this.removeNote(key);
                 }
                 if (!fromSequencer) {

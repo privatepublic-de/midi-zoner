@@ -1273,7 +1273,8 @@ function drawLane(
   for (const n of history) {
     const s0 = songOf(n.start);
     const s1 = songOf(n.end ?? sessionNow());
-    note(s0, Math.max(s1, s0 + 1 / ppt), rowOf(n.pitch), n.velo, false);
+    // a drum lane's hit in its lane's row, whatever its pitch
+    note(s0, Math.max(s1, s0 + 1 / ppt), drums && n.lane !== undefined ? (n.lane < rows ? n.lane : -1) : rowOf(n.pitch), n.velo, false);
   }
 
   // ahead of it: the sequence step by step, as playback will decide each step
@@ -2586,6 +2587,7 @@ function convert(): void {
   if (index < 0) return;
   commit(index, 'Take to Steps', () => {
     applyToSequence(c.zone.sequence, c.q);
+    if (c.q.drums) c.zone.adoptLanes();
     if (c.useSwing && c.swing > 0) c.zone.swingAmount = c.swing;
   });
   endConvert();
