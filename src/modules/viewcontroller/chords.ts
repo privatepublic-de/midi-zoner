@@ -938,8 +938,8 @@ export function updateChordChips(): void {
     const el = z.elements?.zoneElement;
     const chip = el?.querySelector<HTMLElement>('.channels .showchords');
     if (!chip) return;
-    // cards: the chip is the switch ("Chords" / "Bass") and the chord is read out beside it;
-    // the Tracks header and the mini view have room for one chip, which shows the chord
+    // cards: the switch reads "Chords Am"; the Tracks header and the mini view have room for the
+    // chord only
     const what = PART_NAME[z.chords.part];
     const chord = chordNow(z);
     const text = chord || what;

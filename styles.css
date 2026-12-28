@@ -1554,6 +1554,11 @@ body:not(.minimized) #zones > .zone:not(.disabled, .soloed-out, .addnewzone, .pl
   min-width: 0;
 }
 
+/* the Tracks header's short label ("MM - 1") */
+.iorouting-short {
+  display: none;
+}
+
 .iorouting-ch {
   flex-shrink: 0;
   color: var(--brighter-4);
@@ -6698,8 +6703,11 @@ body.track-view:not(.minimized) {
     background: none;
   }
 
-  /* header, two rows laid out each on its own (a break after the name row):
-     [M S] name ⋯ ⠿ over [Seq Arp Loop] | [CC output] activity */
+  /* header, two lines laid out each on its own (a break after the first), the user's picks from
+     mocks (Dec 29): the cards' top bar with the output in a few letters, over three columns of
+     switches in the cards' order, as wide on every track, so they line up down the tracks:
+       ≡  [M S]  name  output  ⋯
+          Seq / chord   Loop Dub   Arp   activity */
   #zones > .zone > .channels {
     grid-column: 1;
     grid-row: 1;
@@ -6708,9 +6716,11 @@ body.track-view:not(.minimized) {
     /* at the top of the row, level with the top of its lanes */
     align-content: flex-start;
     align-items: center;
-    gap: 6px 4px;
+    /* the break is a line of its own with no height, so the row gap counts twice */
+    gap: 3px 6px;
+    position: relative;
     margin: 0;
-    padding: calc(var(--lane-pad) + 4px) 8px 0 12px;
+    padding: calc(var(--lane-pad) + 3px) 8px 0 20px;
     background: none;
   }
   #zones > .zone > .channels::after {
@@ -6733,74 +6743,103 @@ body.track-view:not(.minimized) {
     border-radius: var(--radius-lg);
     box-shadow: inset 0 0 0 2px var(--select);
   }
-  .channels > .ch.state { order: 1; }
-  .channels > .ch.solo { order: 2; }
+  /* M and S are one small pair */
+  #zones > .zone > .channels > :is(.ch.state, .ch.solo) {
+    box-sizing: border-box;
+    width: 22px;
+    min-width: 0;
+    height: 22px;
+    padding: 0;
+    justify-content: center;
+  }
+  #zones > .zone > .channels > .ch.state {
+    order: 1;
+    border-radius: var(--radius) 0 0 var(--radius);
+  }
+  #zones > .zone > .channels > .ch.solo {
+    order: 2;
+    margin-left: -7px; /* over the gap and the shared edge */
+    border-radius: 0 var(--radius) var(--radius) 0;
+  }
   #zones > .zone > .channels > .zone-label {
     order: 3;
     flex: 1 1 0;
     width: auto;
     min-width: 0;
-    margin-left: 8px;
+    height: 22px;
+    box-sizing: border-box;
   }
-  #zones > .zone > .channels > .zonetools {
+  /* the output in a few letters, all of it in the tooltip and the popup */
+  .channels > .iorouting {
     order: 4;
-    margin-left: 2px;
-  }
-  .channels > .ch.showseq { order: 11; }
-  .channels > .ch.showarp { order: 12; }
-  /* the looper in a group of its own: its switch and its recorder */
-  #zones > .zone > .channels > .loopgroup {
-    order: 13;
-    margin-left: 13px;
-  }
-  #zones > .zone > .channels > .loopgroup::before {
-    left: -7.5px;
-  }
-  /* tight here, but never squeezed: the output gives way (it shortens with …) */
-  #zones > .zone > .channels > .loopgroup {
     flex: none;
+    width: 84px;
+  }
+  .channels .iorouting-text {
+    display: none;
+  }
+  .channels .iorouting-short {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    &.missing { color: var(--danger); }
+  }
+  /* ⋯ ends the first line; the drag handle (as in the cards) stands before it */
+  #zones > .zone > .channels > .zonetools {
+    display: contents;
+    > .zonemenu {
+      order: 5;
+      width: 24px;
+      height: 22px;
+    }
+    > .dragzone {
+      position: absolute;
+      left: 0;
+      top: calc(var(--lane-pad) + 3px);
+      width: 20px;
+      height: 22px;
+      min-width: 0;
+      padding: 0;
+      box-sizing: border-box;
+      > .material-icons { font-size: 16px; }
+    }
+  }
+  /* three columns: Seq (a chords zone: its chord, room for "F#m(maj7)"), Loop with Dub in it, Arp */
+  .channels > :is(.ch.showseq, .ch.showchords) { order: 13; }
+  #zones > .zone > .channels > .loopgroup { order: 14; flex: none; width: 107px; }
+  .channels > .ch.showarp { order: 15; }
+  #zones > .zone > .channels > :is(.ch.showseq, .loopgroup)::before {
+    display: none;
   }
   #zones > .zone > .channels > .loopgroup .ch {
     flex: none;
     width: auto;
     min-width: 0;
-    padding: 0 6px;
+    padding: 0 7px;
   }
-  /* the features, then what is sent: CC and the output after a line */
-  #zones > .zone > .channels > .ch.showccs {
-    order: 14;
-    margin-left: 13px;
-  }
-  #zones > .zone > .channels > .ch.showseq::before {
-    display: none;
-  }
-  #zones > .zone > .channels > .ch.showccs::before {
-    left: -7.5px;
-  }
+  #zones > .zone > .channels > .loopgroup > .ch.showloopsw { flex: 1 1 0; }
   /* the routing sits at the window's left edge here: open its popup to the right */
   .channels .iorouting-popup {
     left: 0;
     right: auto;
   }
-  .channels > .iorouting {
-    order: 15;
-    flex: 1 1 0;
-    min-width: 0;
-  }
   .channels .iorouting-display {
     height: 22px;
   }
   #zones > .zone > .channels > .midi-led {
-    order: 16;
-    margin-left: 4px;
+    /* centred under the ⋯, out of the row's flow: a long switch never pushes it to a third line */
+    position: absolute;
+    right: 17px;
+    top: calc(var(--lane-pad) + 3px + 28px + 8px);
+    margin: 0;
     display: block;
-    align-self: center;
     width: 6px;
     height: 6px;
     border-radius: 50%;
     background-color: var(--slate-line);
   }
-  .channels > .midi-led.on {
+  #zones > .zone > .channels > .midi-led.on {
     background-color: var(--live);
     box-shadow: 0 0 5px 1px var(--live);
   }
@@ -6820,16 +6859,6 @@ body.track-view:not(.minimized) {
     border-radius: var(--radius-lg);
     box-shadow: inset 0 0 0 2px var(--text-base-color);
   }
-  /* CC shows the controllers below, so it lights only while they show there */
-  #zones > .zone.show-cc .channels > .ch.showccs {
-    background-color: var(--slate-raise);
-    color: var(--text-base-color);
-  }
-  &[data-dock='cc']:not(.dock-closed) #zones > .zone.track-selected .channels > .ch.showccs {
-    background-color: var(--on);
-    color: var(--on-text);
-  }
-
   .track-lane {
     display: block;
     grid-column: 2;
@@ -7633,7 +7662,7 @@ body:not(.track-view) #zones#zones#zones > .zone > .channels > .loopgroup > .sw-
 }
 /* Tracks has no ›: Dub ends the button, or Loop alone is all of it */
 body.track-view #zones#zones#zones > .zone > .channels > .loopgroup {
-  --loop-radius: var(--radius-lg);
+  &:not(:hover, :has(> .showloopsw:is(.loop-on, .loop-wait, .loop-rec, .loop-closing, .pending))) { --loop-line: var(--sw-off-line); }
   > .showloop { border-radius: 0 var(--loop-radius) var(--loop-radius) 0; }
   > .showloopsw:not(:has(+ .showloop:not([hidden]))) { border-radius: var(--loop-radius); }
 }
@@ -7769,10 +7798,6 @@ body:not(.track-view):not(.minimized) .zone.chords-zone .channels > .chordnow {
   border-color: transparent;
   color: var(--brighter-4);
 }
-body.track-view:not(.minimized) .channels > .ch.showchords {
-  order: 11;
-}
-
 .chords-block {
   display: none;
 }
@@ -8975,22 +9000,30 @@ body:not(.track-view):not(.minimized) #zones > .zone {
 body.track-view:not(.minimized) #zones > .zone > .channels > .ch.showccs {
   display: none;
 }
-/* Tracks header: the cards' LED switches, compact (Nov 22, the user's pick from mocks: one switch
+/* Tracks header: the cards' LED switches (Nov 22, the user's pick from mocks: one switch
    look in both views; the off ones step back). Dub and Rec stay buttons */
 body.track-view:not(.minimized) #zones > .zone {
+  /* the frames of switches that are off: seen on every zone colour, so the columns guide the eye
+     (Dec 29, the user's ask) */
+  --sw-off-line: color-mix(in srgb, var(--text-base-color) 24%, transparent);
+  --sw-off-fill: rgba(0, 0, 0, 0.18);
+  /* the columns, as wide on every track (Loop takes what Dub leaves of its 107px) */
+  > .channels > .ch:is(.showseq, .showchords) { --sw-w: 88px; }
+  > .channels > .ch.showarp { --sw-w: 55px; }
   &:not(.chords-zone) > .channels > :is(.ch.showseq, .ch.showarp),
   &.chords-zone > .channels > .ch.showchords,
   & > .channels > .loopgroup > .ch.showloopsw {
     display: flex;
     align-items: center;
-    gap: 4px;
-    width: auto;
+    gap: 6px;
+    justify-content: flex-start;
+    width: var(--sw-w, auto);
     height: 22px;
-    padding: 0 7px 0 6px;
+    padding: 0 7px;
     box-sizing: border-box;
-    border: 1px solid var(--slate-line);
-    border-radius: var(--radius-lg);
-    background: transparent;
+    border: 1px solid var(--sw-off-line);
+    border-radius: var(--radius);
+    background: var(--sw-off-fill);
     color: var(--slate-dim);
     box-shadow: none;
     &::before {
@@ -8998,13 +9031,21 @@ body.track-view:not(.minimized) #zones > .zone {
       display: block;
       position: static;
       flex: none;
-      width: 6px;
-      height: 6px;
+      width: 7px;
+      height: 7px;
       border-radius: 50%;
       background: #3b4047;
       box-shadow: inset 0 0 0 1px #4a5058;
     }
     &:hover { border-color: var(--slate-dim); color: var(--text-base-color); }
+  }
+  /* the chord alone ("Chords" / "Bass" while none sounds) */
+  &.chords-zone > .channels > .ch.showchords {
+    padding-right: 4px;
+    font-size: 14px;
+    letter-spacing: 0;
+    white-space: nowrap;
+    &:not(.no-chord) > .chc-now { font-weight: 600; }
   }
   &.show-seq:not(.chords-zone) > .channels > .ch.showseq,
   &:not(.chords-zone) > .channels > .ch.showarp.selected,

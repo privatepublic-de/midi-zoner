@@ -57,6 +57,7 @@ import {
   initInputPortsForZone as initInputPortsForZoneInternal,
   getCachedInputPorts
 } from './output-port-manager';
+import { shortPort } from '../port-label';
 import {
   ZonesData,
   ZoneType,
@@ -2018,11 +2019,42 @@ function updateValuesForZone(index: number): void {
       if (zone.mpe === MpeMode.PASS) chText = 'MPE';
       else if (zone.mpe === MpeMode.COLLAPSE) chText = `MPE→${zone.channel + 1}`;
       if (chEl) chEl.textContent = chText;
+      showShortRouting(zone, noOutput, isPreset ? nameField.value : '');
     }
     updateControllerValues(zone, index);
     updateGeneralButtons();
     syncRangeFills(zoneElement as HTMLElement);
   }
+}
+
+/**
+ * The Tracks header's short routing label ("MM - 1", "PC → mx - 1"; a device named by the user as
+ * it is) and, in every view, the whole routing as the chip's tooltip
+ */
+function showShortRouting(zone: Zone, noOutput: boolean, deviceName: string): void {
+  const display = zone._$('.iorouting-display') as HTMLElement | null;
+  const short = display?.querySelector<HTMLElement>('.iorouting-short');
+  if (!display || !short) return;
+  const known = (id: string) => {
+    const name = zones.knownPortNames?.[id];
+    return typeof name === 'string' ? name : '';
+  };
+  const channel = zone.channel + 1;
+  const wanted = zone.preferredOutputPortId;
+  const outPort = getCachedOutputPorts().find((p) => p.id === wanted);
+  const outName = outPort ? outPort.fullName ?? outPort.name : known(wanted);
+  const missing = !outPort && !!outName;
+  const inPort = getCachedInputPorts().find((p) => p.id === zone.inputPortId);
+  const inName = zone.inputPortId ? inPort?.fullName ?? inPort?.name ?? (known(zone.inputPortId) || '?') : '';
+
+  const out = deviceName || (outName ? `${missing ? '⚠ ' : ''}${shortPort(outName)} - ${channel}` : 'No output');
+  short.textContent = (inName ? `${shortPort(inName)} → ` : '') + out;
+  short.classList.toggle('missing', missing || (noOutput && !outName));
+
+  const outText = outName ? `${outName}, channel ${channel}${missing ? ' (not connected)' : ''}` : 'none';
+  const inText = !inName ? 'global' : inName + (zone.inputChannel !== null ? `, channel ${zone.inputChannel + 1}` : '');
+  const mpeText = zone.mpe === MpeMode.PASS ? 'pass through' : zone.mpe === MpeMode.COLLAPSE ? 'to one channel' : 'off';
+  display.title = `${deviceName ? deviceName + '\n' : ''}Output: ${outText}\nInput: ${inText}\nMPE: ${mpeText}`;
 }
 
 function allMuteOff(): void {
