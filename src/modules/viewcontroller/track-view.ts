@@ -1734,8 +1734,14 @@ function placeTakeChip(
   }
   const zone = getZones()[selected];
   // new: the newest take, made in the latest run (as on the cards)
-  const isNew = shown.number === shown.count && takeStore.runAt > 0 && shown.take.at === takeStore.runAt;
-  const label = `Take ${shown.number}/${shown.count}${isNew ? ' <span class="tc-new">new</span>' : ''} · ${Take.lengthLabel(shown.take.length, takeMeter(shown.take))} ▾`;
+  const labelOf = (take: Take, number: number) => {
+    const isNew = number === shown.count && takeStore.runAt > 0 && take.at === takeStore.runAt;
+    return `Take ${number}/${shown.count}${isNew ? ' <b class="tc-new">new</b>' : ''} · ${Take.lengthLabel(take.length, takeMeter(take))} ▾`;
+  };
+  // the other takes' labels hidden in the same place: the chip is as wide as the widest of them
+  const label = (zone ? takeStore.of(zone.id) : [shown.take])
+    .map((take, i) => (take === shown.take ? `<span>${labelOf(take, shown.number)}</span>` : `<span class="tc-other" aria-hidden="true">${labelOf(take, i + 1)}</span>`))
+    .join('');
   const labelEl = takeChip.querySelector('.tc-label') as HTMLElement;
   if (labelEl.dataset['key'] !== label) {
     labelEl.dataset['key'] = label;

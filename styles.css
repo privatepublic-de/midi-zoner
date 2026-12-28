@@ -2399,7 +2399,8 @@ body:not(.track-view):not(.minimized) #zones > .zone.fold-arp > .channels > .sho
   gap: 3px;
 }
 .percent-holder output {
-  min-width: 4ch;
+  /* room for 100% (the % is wider than a digit), so the slider doesn't shrink at its end */
+  min-width: 4.7ch;
   font-size: var(--fs-sm);
   font-variant-numeric: tabular-nums;
   color: var(--text-base-color);
@@ -2694,8 +2695,8 @@ input[type='range'] {
   flex-wrap: nowrap;
 }
 
-/* Hits in length come first, next to the label; the shift arrows flank the
-   cells, which only take the width they need, however short the pattern */
+/* Hits in length come first, next to the label, then both shift arrows, so
+   they stay put at any length; the cells only take the width they need, however short the pattern */
 .arp-pattern-row > .pattern {
   flex: 0 1 auto;
   margin: 0 2px;
@@ -2710,6 +2711,10 @@ input[type='range'] {
 }
 .arp-pattern-row > .euclid {
   margin-right: 8px;
+}
+.pattern-shift {
+  display: flex;
+  gap: 2px;
 }
 
 .pattern {
@@ -2802,6 +2807,16 @@ input[type='range'] {
 }
 .arp_transpose:not(.selected) + .arp_transpose_value {
   display: none;
+}
+/* the dock: the amount keeps its place while Transpose is off (Hold comes after it), and every row is
+   as tall as one with a menu, so a strum (Taper instead of Ratchet and 2×) moves nothing */
+body.track-view:not(.minimized) .arp_transpose:not(.selected) + .arp_transpose_value {
+  display: block;
+  visibility: hidden;
+}
+body.track-view:not(.minimized) #zones > .zone .arp-settings {
+  box-sizing: border-box;
+  min-height: 36px;
 }
 
 /* =============================================================
@@ -3583,8 +3598,6 @@ input[type='range'] {
   height: var(--step-size-disabled);
 }
 
-/* The step editor floats below the grid over the panels beneath it, so
-   selecting a step never moves the layout. */
 .seq .step-info {
   /* in the layout below the grid (.seq is column-reverse), not over it: the
      controllers below stay free for setting the steps' parameter locks */
@@ -3662,11 +3675,44 @@ input[type='range'] {
 .seq.has-selection .step-info {
   display: block;
 }
+/* no step selected: the editor's place as a quiet dashed frame with a hint, exactly as high as the
+   editor (its rows stay, unseen), so selecting moves nothing. Always in the piano roll; in cards from
+   the first step selected until the sequencer panel closes (.steps-edited) */
+.pr-steps .seq:not(.has-selection) .step-info,
+body:not(.track-view):not(.minimized) #zones > .zone.fold-seq > .seq.steps-edited:not(.has-selection) > .step-info {
+  position: relative;
+  border-color: var(--slate-line);
+  border-style: dashed;
+  background: none;
+  > * {
+    visibility: hidden;
+  }
+  &::before {
+    content: var(--step-hint, 'Select a step to edit it here');
+    position: absolute;
+    inset: 0;
+    display: grid;
+    place-items: center;
+    color: var(--slate-dim);
+  }
+}
+body:not(.track-view):not(.minimized) #zones > .zone.fold-seq > .seq.steps-edited:not(.has-selection) > .step-info {
+  display: block;
+}
+#zones > .zone.drumSequencer {
+  --step-hint: 'Select a step to edit it here (⌥-click: without adding a hit)';
+}
+.pr-steps {
+  --step-hint: 'Select notes to edit their steps';
+}
 
 /* Parameter locks of the selected steps: chips with name, value and remove */
 .step-locks .lock-list {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
+  /* a chip's height, with the hint too */
+  min-height: 23px;
   flex-grow: 1;
   gap: 4px;
   font-size: var(--fs-sm);
@@ -4017,17 +4063,23 @@ input[type='range'] {
    when one is set */
 .thru-dot {
   display: none;
+  /* over the word's end, taking no room: it comes and goes without moving Controllers */
+  position: absolute;
+  top: 2px;
+  right: 15px;
   width: 5px;
   height: 5px;
-  margin: 0 0 2px 5px;
   border-radius: 50%;
   background: currentColor;
-  vertical-align: middle;
 }
 .cf-thru.changed .thru-dot {
   display: inline-block;
 }
 .program-num:not(:empty) {
+  /* one to three digits, the same room */
+  min-width: 3ch;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
   margin-left: 4px;
   font-weight: 600;
 }
@@ -5169,6 +5221,10 @@ body.running .drumSequencer .lane-expand-toggle {
 .es-play::after {
   content: 'Play';
 }
+/* Play and Stop: one width */
+#chordsSheet .es-bar .es-play {
+  min-width: 62px;
+}
 body.running .es-play::before {
   content: 'stop';
 }
@@ -5536,9 +5592,6 @@ body:has(.clocksettings.isExternal) .es-play + .es-sep {
   border-radius: 0;
   box-shadow: none;
 }
-.pr-steps.zone[hidden] {
-  display: none;
-}
 .pr-steps .step-info {
   width: calc(560px - 16px);
   max-width: 100%;
@@ -5546,7 +5599,7 @@ body:has(.clocksettings.isExternal) .es-play + .es-sep {
 /* tighter than in the zone, to leave the grid its height: rows closer together, and
    Apply to all (alone in its row once the zone-only buttons are hidden) moves up
    beside the ratchet settings; the Locks row, when shown, goes last */
-.pr-steps .seq.has-selection .step-info {
+.pr-steps .seq .step-info {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -5586,9 +5639,10 @@ body:has(.clocksettings.isExternal) .es-play + .es-sep {
 .pr-steps.zone .seq-step-advance {
   display: none;
 }
-/* the knobs that set locks are behind the panel: the row only lists existing ones */
+/* the knobs that set locks are behind the panel: the row only lists existing ones (its place stays,
+   so going from note to note moves nothing) */
 .pr-steps.zone .step-locks:not(.has-locks) {
-  display: none;
+  visibility: hidden;
 }
 
 /* =============================================================
@@ -6179,6 +6233,14 @@ body.minimized .midi-led.on {
   box-shadow: none;
   padding: 0 4px;
 }
+/* as wide as while it listens, so Clear beside it stays put */
+#ccEditor .cce-learn > span::after {
+  content: 'Move a control…';
+  display: block;
+  height: 0;
+  overflow: hidden;
+  visibility: hidden;
+}
 #ccEditor .cce-learn.armed {
   background-color: var(--cce-accent);
   color: var(--darker-4);
@@ -6755,6 +6817,18 @@ body.track-view:not(.minimized) {
       background-color: var(--on);
       border-color: var(--on);
       color: var(--on-text);
+    }
+    /* as wide as the widest of the zone's takes (all their labels in one cell, only the shown one
+       visible), so ‹ › keep their place while browsing */
+    .tc-label {
+      display: grid;
+      > span {
+        grid-area: 1 / 1;
+        text-align: center;
+      }
+      > .tc-other {
+        visibility: hidden;
+      }
     }
     .tc-new {
       margin: 0 3px;
@@ -7635,16 +7709,17 @@ body.track-view:not(.minimized) .channels > .ch.showchords {
   .cb-gap {
     margin-left: 14px;
   }
+  /* the actions follow Rhythm / Beat, Finish / Open end (only while running) last of them, so
+     nothing moves at Start / Stop */
   .cb-actions {
-    margin-left: auto;
-    padding-left: 24px;
+    padding-left: 14px;
+  }
+  .cb-ends {
+    order: 1;
   }
   .cb-status {
     margin-left: auto;
     padding-left: 24px;
-  }
-  .cb-actions:not(:empty) + .cb-status {
-    margin-left: 0;
   }
 }
 .chords-block > .cb-pads.cb-pads {
@@ -7686,6 +7761,41 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
   max-width: 100cqw;
   flex-wrap: wrap;
   row-gap: 8px;
+  /* what's left of the row, cut short with …: its text never wraps the row */
+  > .cb-status {
+    display: block;
+    flex: 1 1 0;
+    min-width: 90px;
+    padding-left: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    text-align: right;
+  }
+  > .cb-status > .cb-dot-state {
+    display: inline-block;
+    margin-right: 6px;
+    vertical-align: 1px;
+  }
+}
+/* one row or two by the dock's width alone, not by whether Finish / Open end show: closer together
+   first, then the actions always in a row of their own */
+@container (max-width: 1240px) {
+  body.track-view:not(.minimized) .chords-block > .cb-top {
+    gap: 8px 7px;
+    .cb-gap {
+      margin-left: 5px;
+    }
+    .cb-actions {
+      padding-left: 6px;
+      gap: 10px;
+    }
+  }
+}
+@container (max-width: 1150px) {
+  body.track-view:not(.minimized) .chords-block > .cb-top .cb-actions {
+    flex-basis: calc(100% - 110px);
+    padding-left: 0;
+  }
 }
 /* Finish / Open end / Play on: buttons (they act on what plays now), set apart from Listen anew by a
    divider while shown */
@@ -7755,11 +7865,28 @@ body.track-view:not(.minimized) .chords-block > .cb-top {
   padding: 2px 6px;
   font: inherit;
 }
+/* as wide as its longest style with its • (a select is as wide as its widest option, and the • came
+   and went with the first change) */
+.chords-block select.cb-style {
+  width: 124px;
+}
 .chords-block .cb-segs {
   display: inline-flex;
   border: 1px solid var(--slate-line);
   border-radius: var(--radius);
   overflow: hidden;
+}
+/* a choice is always as wide as its bold word (data-word), so choosing moves nothing */
+.chords-block .cb-segs a[data-word] {
+  text-align: center;
+  &::after {
+    content: attr(data-word);
+    display: block;
+    height: 0;
+    overflow: hidden;
+    visibility: hidden;
+    font-weight: 600;
+  }
 }
 .chords-block .cb-segs a {
   padding: 1px 8px;
@@ -8212,19 +8339,17 @@ body:not(.track-view):not(.minimized) #zones > .zone.chords-zone:not(.disabled) 
   > .cb-top .cb-status {
     display: none;
   }
-  > .cb-top .cb-actions {
-    margin-left: 0;
-    padding-left: 14px;
-  }
-  > .cb-top :is(.cb-reset, .cb-best)[hidden] {
-    display: inline;
-    visibility: hidden;
-  }
+}
+/* Reset and Back to best keep their place while hidden (sheet and dock), so what follows never moves
+   when a setting changes */
+.chords-block > .cb-top :is(.cb-reset, .cb-best)[hidden] {
+  display: inline;
+  visibility: hidden;
 }
 /* the shown zone's status: a fixed slot before undo, its dot always in one place, cut short with … */
 #chordsSheet .es-bar .chs-status {
-  flex: 0 1 190px;
-  min-width: 0;
+  flex: none;
+  width: 134px;
   margin-right: 10px;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -8248,6 +8373,10 @@ body:not(.track-view):not(.minimized) #zones > .zone.chords-zone:not(.disabled) 
     }
   }
 }
+#chordsSheet .es-bar .chs-zones.tighter button.chs-zchip .chs-now {
+  width: 2.6em;
+  text-overflow: ellipsis;
+}
 #chordsSheet .chs-ends {
   display: flex;
   gap: 6px;
@@ -8259,11 +8388,26 @@ body:not(.track-view):not(.minimized) #zones > .zone.chords-zone:not(.disabled) 
 }
 /* the line's chords and bass zones: a chip each, the shown one picked in amber */
 .chs-zones {
+  /* what the header has left beside Stop, Finish / Open end and the status: the same whether they
+     show or not. Short of it the parts' names go (.tight), then the chords' slots get narrower
+     (.tighter), then the zones' names shorten with … */
+  flex: 0 1 auto;
+  max-width: 438px;
   display: flex;
   gap: 6px;
   min-width: 0;
+  overflow: hidden;
+  &.tight small {
+    display: none;
+  }
+}
+.chs-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 #chordsSheet .es-bar button.chs-zchip {
+  flex: 0 1 auto;
+  min-width: 0;
   height: 22px;
   gap: 6px;
   padding: 0 10px 0 8px;
@@ -8272,6 +8416,7 @@ body:not(.track-view):not(.minimized) #zones > .zone.chords-zone:not(.disabled) 
   color: var(--slate-dim);
   &::before {
     content: '';
+    flex: none;
     width: 8px;
     height: 8px;
     border-radius: 2px;
@@ -8285,6 +8430,7 @@ body:not(.track-view):not(.minimized) #zones > .zone.chords-zone:not(.disabled) 
      none, so the chips never change width (Nov 26, the user's pick from mocks) */
   .chs-now {
     display: inline-block;
+    flex: none;
     width: var(--chord-slot);
     margin-left: 2px;
     overflow: hidden;
@@ -8387,6 +8533,7 @@ body:not(.track-view):not(.minimized) #zones > .zone:not(.disabled) > .card-fold
   text-overflow: ellipsis;
 }
 .card-folds .cf-fold {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -8527,6 +8674,12 @@ body:not(.track-view):not(.minimized) #zones > .zone:not(.addnewzone, .placehold
 body:not(.track-view):not(.minimized) #zones > .zone {
   > .seq .seqtools { padding: 0 0 8px; }
   > .seq .grid { padding: 0; }
+  /* the step editor stays inside the panel: its sliders give up a little width */
+  > .seq > .step-info {
+    box-sizing: border-box;
+    width: 100%;
+    .percent-holder { width: 84px; input { flex: 1 1 0; min-width: 0; width: 0; } }
+  }
   > .arp-settings-block .arp-settings { padding: 4px 0; }
 
   > .arp-settings-block .arp-settings > .label:first-child,
@@ -8567,15 +8720,15 @@ body:not(.track-view):not(.minimized) #zones > .zone {
     input[type='range'] { flex: 1 1 0; min-width: 0; width: 0; }
   }
   > :is(.arp-settings-block, .thru-panel) .percent-holder + :is(.label, .drop-down) { margin-left: 0; }
-  /* the pattern row: ‹ in the second label's cell, ending where the labels end, so the pattern
+  /* the pattern row: ‹ › in the second label's cell, ending where the labels end, so the pattern
      starts on the values' line */
-  &.fold-arp > .arp-settings-block .arp-pattern-row > .action:nth-child(3) {
+  &.fold-arp > .arp-settings-block .arp-pattern-row > .pattern-shift {
     justify-self: end;
   }
   /* the pattern's column takes at most the room left in the row, so a long pattern's cells get
      narrower (as in the dock) instead of running out of the card */
   &.fold-arp:not(.chords-zone) > .arp-settings-block .arp-pattern-row {
-    grid-template-columns: 72px 100px 52px minmax(0, max-content) max-content;
+    grid-template-columns: 72px 100px 52px minmax(0, max-content);
     > .pattern { max-width: 100%; }
   }
   /* Ratchet after the Chance value: a little air, its slider a little shorter so 2× still fits */

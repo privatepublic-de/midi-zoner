@@ -746,25 +746,27 @@
           tabindex="-1"
         />
       </div>
-      <div
-        class="action"
-        title="Shift the pattern to the left"
-        data-action="${index}:zone_arp_pattern_shift:-1"
-      >
-        <i class="material-icons">chevron_left</i>
+      <div class="pattern-shift">
+        <div
+          class="action"
+          title="Shift the pattern to the left"
+          data-action="${index}:zone_arp_pattern_shift:-1"
+        >
+          <i class="material-icons">chevron_left</i>
+        </div>
+        <div
+          class="action"
+          title="Shift the pattern to the right"
+          data-action="${index}:zone_arp_pattern_shift:1"
+        >
+          <i class="material-icons">chevron_right</i>
+        </div>
       </div>
       <div
         class="pattern"
         data-dblclickaction="${index}:zone_arp_pattern"
         title="Click or drag over steps to switch them on or off (double-click: reset)"
       ></div>
-      <div
-        class="action"
-        title="Shift the pattern to the right"
-        data-action="${index}:zone_arp_pattern_shift:1"
-      >
-        <i class="material-icons">chevron_right</i>
-      </div>
     </div>
   </div>
 

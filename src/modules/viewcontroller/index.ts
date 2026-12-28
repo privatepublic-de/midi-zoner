@@ -152,6 +152,9 @@ const VIEW_ONLY_ACTIONS = new Set([
   'iorouting_input'
 ]);
 
+/** Zones (by id, so undo keeps it) whose card keeps the step editor's place; not saved */
+const stepsEdited = new Set<string>();
+
 function initController({
   saveData,
   data,
@@ -1496,6 +1499,11 @@ function updateValuesForZone(index: number): void {
     const seqShown = panelShown(zone, 'seq', folded);
     const arpShown = panelShown(zone, 'arp', folded);
     DOM.switchClass(zoneElement, seqShown, 'fold-seq');
+    // once a step was edited in a card, its step editor keeps its place until the panel closes
+    // (not for steps selected in the piano roll or the Tracks dock, which show it elsewhere)
+    if (!seqShown) stepsEdited.delete(zone.id);
+    else if (sequence.hasSelection && !zone.elements.stepInfoHost && !document.body.classList.contains('track-view')) stepsEdited.add(zone.id);
+    if (zone.elements.sequencerElement) DOM.switchClass(zone.elements.sequencerElement, stepsEdited.has(zone.id), 'steps-edited');
     DOM.switchClass(zoneElement, arpShown, 'fold-arp');
     DOM.switchClass(zoneElement, folded && (seqShown || arpShown), 'silent-open');
     DOM.switchClass(zoneElement, zone.show_thru_panel, 'fold-thru');

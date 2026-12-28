@@ -1266,18 +1266,18 @@ function blockHTML(zone: Zone): string {
   const bluesRow = `<div class="cb-sl" title="Blues 7ths: the key's I, IV and V are dominant seventh chords. Jazz subs: a dominant's tritone substitute (D♭7 for G7), a ii before its V, dominants leading into each other, towards Classic. Each on/off"><span class="label">Blues &amp; jazz</span>
       <div class="cb-segs cb-flags"><a data-flag="blues">Blues 7ths</a><a data-flag="subs">Jazz subs</a></div></div>`;
   const pedalRow = `<div class="cb-sl" title="Pedal point: the bass holds the key's tonic under the chords; only a chord with a tone a half step above it gets its own root"><span class="label">Pedal</span>
-      <div class="cb-segs cb-pedal"><a data-pedal="0">Off</a><a data-pedal="1">On</a></div></div>`;
+      <div class="cb-segs cb-pedal"><a data-pedal="0" data-word="Off">Off</a><a data-pedal="1" data-word="On">On</a></div></div>`;
   const timeOnRow = `<div class="cb-sl" title="The cymbal keeping time: the closed hats or the ride (open hats stay). Each beat has its own until you choose; with the sound switched off in the kit, the time is left out"><span class="label">Time on</span>
-      <div class="cb-segs cb-timeon"><a data-timeon="1">Hats</a><a data-timeon="2">Ride</a></div></div>`;
+      <div class="cb-segs cb-timeon"><a data-timeon="1" data-word="Hats">Hats</a><a data-timeon="2" data-word="Ride">Ride</a></div></div>`;
   const strumRow = `<div class="cb-sl" title="Notes of a chord one after another, quickly, as on a guitar: Down plays the low notes first, Up the high ones first (lighter), Down &amp; up downstrokes on the beats and upstrokes between"><span class="label">Strum</span>
-      <div class="cb-segs cb-strum">${STRUMS.map((name, i) => `<a data-strum="${i}">${escapeHTML(name)}</a>`).join('')}</div></div>`;
+      <div class="cb-segs cb-strum">${STRUMS.map((name, i) => `<a data-strum="${i}" data-word="${escapeHTML(name)}">${escapeHTML(name)}</a>`).join('')}</div></div>`;
   const sustainRow = `<div class="cb-sl" title="The sustain pedal (CC 64), worked as a keyboard player in a band does. Chord: down just after a chord comes in, up right before the next. Beats: lifted and pressed again on every beat. Accents: down on the loudest hits, which ring, up on the softer ones. Strong beats: rings over the bar's 1 and its middle (1 and 3 in 4/4), lifted on the other beats. For devices that answer the sustain pedal"><span class="label">Sustain</span>
-      <div class="cb-segs cb-sustain">${SUSTAINS.map((name, i) => `<a data-sustain="${i}">${escapeHTML(name)}</a>`).join('')}</div></div>`;
+      <div class="cb-segs cb-sustain">${SUSTAINS.map((name, i) => `<a data-sustain="${i}" data-word="${escapeHTML(name)}">${escapeHTML(name)}</a>`).join('')}</div></div>`;
   // In rests: the zone choosing the chords decides for the whole line (LiveChords waits once per line),
   // so it sits with the line's actions (Clear, Finish), not among the zone's own settings
   const waitRow = decidesWait
     ? `<div class="cb-wait-row" title="When the zone you play rests for two bars or plays one note over and over: Wait = the chords, bass and drums go on with their last chords, looser and thinner, until you play again; Play on = they keep playing as before. For every chords, bass and drums zone following the same zone"><span class="label">In rests</span>
-      <div class="cb-segs cb-wait"><a data-wait="1">Wait</a><a data-wait="0">Play on</a></div></div>`
+      <div class="cb-segs cb-wait"><a data-wait="1" data-word="Wait">Wait</a><a data-wait="0" data-word="Play on">Play on</a></div></div>`
     : '';
   // More in two groups (Nov 23, the user's pick from mocks): how it plays (how a chord is struck, the
   // pedal, timing, touch), then which chords (and where they sit); a bass has its Pedal with how it plays
@@ -1563,9 +1563,16 @@ function renderSheetBar(): void {
       const title = z === zone ? `${name}: shown` : `Show ${name}'s ${part}`;
       // the part only when the name doesn't say it ("3 Chords", not "3 Chords chords")
       const tag = z.label.toLowerCase().includes(part) ? '' : `<small>${part}</small>`;
-      return `<button class="chs-zchip${z === zone ? ' sel' : ''}" data-zone-id="${escapeHTML(z.id)}" data-colorindex="${escapeHTML(colour(z))}" title="${escapeHTML(title)}">${escapeHTML(name)}${tag}${z.chords?.part === 'drums' ? '' : '<span class="chs-now none">–</span>'}</button>`;
+      return `<button class="chs-zchip${z === zone ? ' sel' : ''}" data-zone-id="${escapeHTML(z.id)}" data-colorindex="${escapeHTML(colour(z))}" title="${escapeHTML(title)}"><span class="chs-name">${escapeHTML(name)}</span>${tag}${z.chords?.part === 'drums' ? '' : '<span class="chs-now none">–</span>'}</button>`;
     })
     .join('');
+  // too many zones for the header: without their parts' names, then with narrower chord slots
+  // (both are in the tooltips)
+  chips.classList.remove('tight', 'tighter');
+  for (const c of ['tight', 'tighter']) {
+    const cut = [...chips.querySelectorAll<HTMLElement>('.chs-name')].some((n) => n.scrollWidth > n.clientWidth);
+    if (cut || chips.scrollWidth > chips.clientWidth) chips.classList.add(c);
+  }
   showSheetChords();
 }
 
