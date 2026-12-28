@@ -78,6 +78,23 @@ const channelOptions = (function (): string {
   return result;
 })();
 
+/**
+ * Whether a note comes from the keys you play rather than a drum machine's pad: on its input's
+ * set channel, or from an MPE keyboard (a channel per key). A kit's Learn then takes the note
+ * only; the keyboard's channel says nothing about the drum machine's
+ */
+function playedOnKeys(midi: MIDIInstance, portId: string, channel: number, drums: Zone): boolean {
+  const own = zones.list.filter((z) => z.inputPortId === portId);
+  if (own.some((z) => z.mpe !== MpeMode.OFF || z.inputChannel === null || z.inputChannel === channel)) return true;
+  const def = midi.selectedInputPorts[portId];
+  if (!def?.isSelected) return false;
+  if (def.allChannels || def.ch === channel) return true;
+  // an MPE zone on the global input takes every selected port: only the drum machine's own is no keyboard
+  if (!zones.list.some((z) => !z.inputPortId && z.mpe !== MpeMode.OFF)) return false;
+  const name = midi.knownPorts[portId]?.name;
+  return !name || name !== midi.knownPorts[drums.outputPortId ?? '']?.name;
+}
+
 function syncZoneInputPorts(midi: MIDIInstance): void {
   const claims = zoneInputClaims(zones.list);
   midi.zoneInputPorts = claims.ports;
@@ -1172,7 +1189,7 @@ document.addEventListener('DOMContentLoaded', function () {
       if (!isMackiePort && msgtype === MIDI.MESSAGE.NOTE_ON && data[2] > 0) {
         const learning = zones.list.find((z) => z.midiLearnDrumSound !== null);
         if (learning) {
-          view.drumNoteLearned(learning, data[1]);
+          view.drumNoteLearned(learning, data[1], playedOnKeys(midi, sourcePortId, data[0] & 0x0f, learning) ? null : data[0] & 0x0f);
           return;
         }
       }

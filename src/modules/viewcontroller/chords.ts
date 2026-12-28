@@ -1901,9 +1901,9 @@ const commitZone: CommitZone = (zone, label, change) => {
   if (i >= 0) hooks.commit([i], label, change);
 };
 
-/** A note came in while a drums zone's kit was learning (app.ts): that sound plays it from now on */
-export function drumNoteLearned(zone: Zone, note: number): void {
-  learnDrumNote(zone, note, commitZone);
+/** A note came in while a drums zone's kit was learning (app.ts): that sound plays it from now on (`ch`: on this channel too, null: its channel stays) */
+export function drumNoteLearned(zone: Zone, note: number, ch: number | null): void {
+  learnDrumNote(zone, note, ch, commitZone);
   renderChordBlock(zone);
 }
 

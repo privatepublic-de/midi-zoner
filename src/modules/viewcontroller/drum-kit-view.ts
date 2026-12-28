@@ -1,6 +1,6 @@
 /**
  * A drums zone's kit in its block (Chords sheet, the dock's tab): one row per sound with its note
- * (number and name), its channel (empty: the zone's), Learn (the next note played on any input)
+ * (number and name), its channel (empty: the zone's), Learn (the next note played on any input, with a pad's channel)
  * and Play (a test hit), and a switch before its name: whether it plays (per arrangement, the
  * zone's chordSet.sounds; chords.ts handles the click); the Kit menu picks a kit file (modules/drum-maps.ts). Every change is one
  * undo step; fields are written only while not focused.
@@ -25,7 +25,7 @@ export function kitHTML(): string {
         <input type="number" class="cb-kit-note" min="0" max="127" step="1" tabindex="-1" title="The note the drum machine plays the ${name.toLowerCase()} on">
         <span class="cb-kit-name"></span>
         <input type="number" class="cb-kit-ch" min="1" max="16" step="1" tabindex="-1" placeholder="ch" title="Its channel; empty: the zone's own (machines with a channel per track)">
-        <a class="cb-text cb-kit-learn" title="Learn the note: hit the pad on the drum machine (or any key) and its note is taken (click again: cancel)">Learn</a>
+        <a class="cb-text cb-kit-learn" title="Learn: hit the pad on the drum machine and its note and channel are taken; a key on your keyboard sets the note only (click again: cancel)">Learn</a>
         <a class="cb-text cb-kit-play" title="Play the ${name.toLowerCase()} once">Play</a>
       </span></div>`
   ).join('');
@@ -205,13 +205,15 @@ export function kitClick(zone: Zone, t: HTMLElement, rerender: () => void): bool
   return false;
 }
 
-/** A note came in while a sound was learning: it plays that sound from now on (one undo step) */
-export function learnDrumNote(zone: Zone, note: number, commit: CommitZone): void {
+/** A note came in while a sound was learning: it plays that sound from now on, on channel `ch` (0–15, null: as set; one undo step) */
+export function learnDrumNote(zone: Zone, note: number, ch: number | null, commit: CommitZone): void {
   const i = zone.midiLearnDrumSound;
   zone.midiLearnDrumSound = null;
   if (i === null || note < 0 || note > 127) return;
   const kit = copyKit(zone.drumKit);
   kit.sounds[i].note = note;
+  // the zone's own channel stays "the zone's" (an empty field), so it follows the zone
+  if (ch !== null) kit.sounds[i].ch = ch === zone.channel ? -1 : ch;
   setKit(zone, kit, `Drum Kit: ${SOUNDS[i]} Learned`, commit);
 }
 
