@@ -4,6 +4,7 @@ import { Note } from './note';
 import { SeqStep, clampPitch } from './seq-step';
 import { DrumLane } from './drum-lane';
 import { defaultLane } from './lane-setup';
+import type { LockTarget } from './param-locks';
 import { DIV_TICKS, DivTick, swingOffsetMs } from './seq-layer';
 import { SequenceJSON, StepCondition, UPDATE_ZONE_VIEW_EVENT } from './interfaces';
 import type { Zone } from './zone-class';
@@ -865,24 +866,47 @@ export class Sequence {
   /** What a step of a drum lane plays: the lane's note moved by the step's pitch, on the lane's channel */
   private laneNote(laneIndex: number, step: SeqStep, velo: number): Note {
     const lane = this.getDrumLane(laneIndex);
-    const note = new Note(lane.pitchOf(step), velo, lane.channel >= 0 ? lane.channel : this.zone.channel, this.zone.outputPortId);
+    const note = new Note(lane.pitchOf(step), velo, this.laneChannel(laneIndex), this.zone.outputPortId);
     note.lane = laneIndex;
     return note;
   }
 
-  /** Sends a played step's locks (once per step, with its swing; lane -1 = melodic) */
+  /** Sends a played step's locks on its lane's channel (once per step, with its swing; lane -1 = melodic) */
   private playLocks(step: SeqStep, lane: number): void {
-    this.zone.paramLocks.stepPlayed(lane, step.locks, step.slide, this.currentPos, step.length * this.ticks);
+    const channel = lane >= 0 ? this.lockChannel(lane) : this.zone.channel;
+    this.zone.paramLocks.stepPlayed(lane, channel, step.locks, step.slide, this.currentPos, step.length * this.ticks);
   }
 
-  /** Every address locked on a step of this sequence (all drum lanes included) */
-  lockedAddresses(): Set<string> {
-    const addresses = new Set<string>();
-    const collect = (steps: (SeqStep | null)[]): void =>
-      steps.forEach((st) => st?.locks.forEach((l) => addresses.add(l.a)));
-    collect(this.steps);
-    this.drum_lanes.forEach((lane) => lane && collect(lane.steps));
-    return addresses;
+  /** The channel a drum lane plays on: its own, or the zone's */
+  private laneChannel(laneIndex: number): number {
+    const own = this.drum_lanes[laneIndex]?.channel ?? -1;
+    return own >= 0 ? own : this.zone.channel;
+  }
+
+  /** Where a drum lane's locks go: with its notes, which feed the arp while it's on (it plays on the zone's channel) */
+  private lockChannel(laneIndex: number): number {
+    return this.zone.arp_enabled ? this.zone.channel : this.laneChannel(laneIndex);
+  }
+
+  /** Every parameter locked on a step of this sequence, with the channel its locks go out on */
+  lockTargets(): LockTarget[] {
+    const targets = new Map<string, LockTarget>();
+    const collect = (steps: (SeqStep | null)[], channel: number): void =>
+      steps.forEach((st) => st?.locks.forEach((l) => targets.set(`${channel}|${l.a}`, { channel, address: l.a })));
+    collect(this.steps, this.zone.channel);
+    // in Notes mode the lanes don't play: nothing goes to channels of their own
+    this.drum_lanes.forEach(
+      (lane, i) => lane && collect(lane.steps, this.isDrumSequence ? this.lockChannel(i) : this.zone.channel)
+    );
+    return [...targets.values()];
+  }
+
+  /** The channels the selected steps play on (several with lanes on channels of their own) */
+  selectedLockChannels(): Set<number> {
+    if (!this.isDrumSequence) return new Set([this.zone.channel]);
+    return new Set(
+      [...this.selectedStepNumbers].map((id) => this.lockChannel(Sequence.getLaneAndStepIndexForDrumStepId(id)[0]))
+    );
   }
 
   /**

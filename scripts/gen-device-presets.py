@@ -478,3 +478,30 @@ write("korg-microkorg-xl-vocoder", "Vocoder bands", MKXL, MKXLP, MKXL_NOTE + " L
     [nrpn(f"Level {i + 1}", 4, 64 + i, 0, 127, 1, val=16383) for i in range(16)]
     + [nrpn(f"Pan {i + 1}", 4, 80 + i, 0, 127, 2, val=8192, bipolar=True) for i in range(16)],
     {1: "Band level", 2: "Band pan"})
+
+DT = "Elektron Digitakt"
+DT_MULT = ["BPM 1", "BPM 2", "BPM 4", "BPM 8", "BPM 16", "BPM 32", "BPM 64", "BPM 128", "BPM 256", "BPM 512", "BPM 1K", "BPM 2K",
+           "x1", "x2", "x4", "x8", "x16", "x32", "x64", "x128", "x256", "x512", "x1K", "x2K"]
+
+def numbered(names):
+    return [(n, i) for i, n in enumerate(names)]
+
+# CC numbers from the manual's appendix A. It names the entries of play mode, LFO wave and LFO mode but no values: they are
+# numbered here in the manual's order, as the Digitakt II's chart has them. Left out: filter type and LFO destination (values
+# unknown), sample slot (a lock would return every lane to one sample), and the delay's and reverb's own settings (not per track)
+write("elektron-digitakt-track", "Track", DT, "Digitakt", "For the first Digitakt (the Digitakt II has other numbers for amp and sends). "
+      "CC numbers from Elektron's manual, not checked on the device yet; play mode, multiplier, LFO wave and LFO mode values are guessed. "
+      "Needs MIDI CONFIG > PORT CONFIG > RECEIVE CC/NRPN = On. Knobs play the track on the zone's channel; locks on a drum lane go to the lane's channel "
+      "and return to the knob's value, so set a knob before locking it.", [
+    page("Sample"),
+    bi("Tune", 16, 1), selector("Play mode", 17, numbered(["Reverse", "Rev loop", "Fwd loop", "Forward"]), 1, 3),
+    cc7("Bit red", 18, 1), cc7("Start", 20, 1), cc7("Length", 21, 1, 127), cc7("Loop pos", 22, 1), cc7("Level", 23, 1, 100),
+    cc7("Cutoff", 74, 2, 127), cc7("Resonance", 75, 2), cc7("Attack", 70, 2), cc7("Decay", 71, 2, 64),
+    cc7("Sustain", 72, 2, 127), cc7("Release", 73, 2, 64), bi("Env depth", 77, 2),
+    page("Amp/LFO"),
+    cc7("Attack", 78, 3), cc7("Hold", 79, 3, 127), cc7("Decay", 80, 3, 64), cc7("Overdrive", 81, 3),
+    cc7("Delay", 82, 3), cc7("Reverb", 83, 3), bi("Pan", 10, 3), cc7("Volume", 7, 3, 100),
+    bi("Speed", 102, 4), selector("Multiplier", 103, numbered(DT_MULT), 4, 3), bi("Fade", 104, 4),
+    selector("Wave", 106, numbered(["Triangle", "Sine", "Square", "Saw", "Expo", "Ramp", "Random"]), 4),
+    cc7("Phase", 107, 4), selector("Mode", 108, numbered(["Free", "Trig", "Hold", "One", "Half"]), 4), bi("Depth", 109, 4),
+], {1: "Sample", 2: "Filter", 3: "Amp", 4: "LFO"})

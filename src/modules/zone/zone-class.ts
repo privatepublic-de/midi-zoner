@@ -528,7 +528,7 @@ export class Zone {
     this.sequence = seq;
     this.applyLaneSetup();
     // Switched while playing: the new arrangement's locks start from the controllers' values
-    if (this.midi.isClockRunning && seq.active) this.paramLocks.start(seq.lockedAddresses());
+    if (this.midi.isClockRunning && seq.active) this.paramLocks.start(seq.lockTargets());
   }
 
   /** The shared lane setup into this arrangement's lanes, unless it keeps its own */
@@ -584,13 +584,13 @@ export class Zone {
   sequenceActiveChanged(seq: Sequence, active: boolean): void {
     // Ignores sequences being built (arrangement load) and changes while stopped
     if (seq !== this.sequence || !this.midi.isClockRunning) return;
-    if (active) this.paramLocks.start(seq.lockedAddresses());
-    else this.paramLocks.stop(seq.lockedAddresses());
+    if (active) this.paramLocks.start(seq.lockTargets());
+    else this.paramLocks.stop(seq.lockTargets());
   }
 
   /** The step selection ended: while stopped, auditioned locks give way to the controllers' values */
   lockEditEnded(): void {
-    if (!this.midi.isClockRunning) this.paramLocks.stop(this.sequence.lockedAddresses());
+    if (!this.midi.isClockRunning) this.paramLocks.stop(this.sequence.lockTargets());
   }
 
   /**
@@ -611,7 +611,7 @@ export class Zone {
       commit: () => {
         const value = transmittedValue(copy);
         this.sequence.setLockOnSelected(address, value);
-        this.paramLocks.audition(real, value);
+        this.paramLocks.audition(real, value, this.sequence.selectedLockChannels());
         return [];
       }
     };
@@ -2318,7 +2318,7 @@ export class Zone {
     this.holdGestures();
     // A Continue after a clock dropout keeps the playhead and the locks it holds
     if (this.sequence.active && this.sequence.currentStepNumber < 0) {
-      this.paramLocks.start(this.sequence.lockedAddresses());
+      this.paramLocks.start(this.sequence.lockTargets());
     }
     if (!this.arp_enabled || this.passedThrough.size === 0) return;
     this.passedThrough.forEach((channel, n) => {
@@ -2363,7 +2363,7 @@ export class Zone {
     // Controllers go back to their own values once ringing notes have ended (a little
     // after the last note-off, whose timer is due at the same moment)
     const ringingMs = ringOut && this.ringOuts.size > 0 ? Math.max(0, this._ringOutUntil - performance.now()) + 20 : 0;
-    this.paramLocks.stop(this.sequence.lockedAddresses(), ringingMs);
+    this.paramLocks.stop(this.sequence.lockTargets(), ringingMs);
     // Released sequencer notes may have armed the strum grace timer, which would
     // cut the strum's ring-out early
     if (this._strumGraceTimer !== null) {
@@ -2884,7 +2884,7 @@ export class Zone {
     });
     this.passedThrough.clear();
     this.sequence.stopped();
-    this.paramLocks.stop(this.sequence.lockedAddresses());
+    this.paramLocks.stop(this.sequence.lockTargets());
     // the loop's pedal and wheels rest (a moment later: undo hands them to the new zone first)
     if (this.gestureRestTimer !== null) clearTimeout(this.gestureRestTimer);
     this.gestureRestTimer = setTimeout(() => {
@@ -3000,11 +3000,12 @@ export class Zone {
   /**
    * Sends `value` (as transmittedValue() returns it) for a controller without changing
    * the controller: its own value, a parameter lock or a step of a lock's slide.
+   * `channel`: a drum lane's own (its locks), otherwise the zone's
    */
-  sendTransmitted(ctrl: CCController, value: number): void {
-    const status = MIDI.MESSAGE.CONTROLLER + this.channel;
+  sendTransmitted(ctrl: CCController, value: number, channel = this.channel): void {
+    const status = MIDI.MESSAGE.CONTROLLER + channel;
     if (ctrl.type == CCControllerType.NRPN) {
-      this.sendNRPN(ctrl, Math.max(0, Math.min(16383, value)));
+      this.sendNRPN(ctrl, Math.max(0, Math.min(16383, value)), channel);
     } else if (isHiResCC(ctrl.type)) {
       const lsbBits = ctrl.lsb_bits ?? 7;
       value = Math.max(0, Math.min((1 << (7 + lsbBits)) - 1, value));
@@ -3022,7 +3023,7 @@ export class Zone {
       this.sendOut(Uint8Array.from([status, ctrl.number & 0x7f, value]), this.outputPortId);
     }
     const address = controllerAddress(ctrl);
-    if (address) this.paramLocks.noteTransmitted(address, value);
+    if (address) this.paramLocks.noteTransmitted(channel, address, value);
   }
 
   /**
@@ -3068,8 +3069,8 @@ export class Zone {
     return nrpnValue(ctrl);
   }
 
-  private sendNRPN(ctrl: CCController, value: number): void {
-    const status = MIDI.MESSAGE.CONTROLLER + this.channel;
+  private sendNRPN(ctrl: CCController, value: number, channel: number): void {
+    const status = MIDI.MESSAGE.CONTROLLER + channel;
     const lsbCC = ctrl.nrpn_data_lsb_cc;
     const lsbBits = lsbCC != null ? ctrl.nrpn_data_lsb_bits ?? 7 : 0;
     const send = (cc: number, v: number): void =>

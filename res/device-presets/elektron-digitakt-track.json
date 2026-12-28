@@ -1,0 +1,460 @@
+{
+  "format": "midi-zoner-device-preset",
+  "version": 1,
+  "name": "Track",
+  "device": "Elektron Digitakt",
+  "portMatch": "Digitakt",
+  "notes": "For the first Digitakt (the Digitakt II has other numbers for amp and sends). CC numbers from Elektron's manual, not checked on the device yet; play mode, multiplier, LFO wave and LFO mode values are guessed. Needs MIDI CONFIG > PORT CONFIG > RECEIVE CC/NRPN = On. Knobs play the track on the zone's channel; locks on a drum lane go to the lane's channel and return to the knob's value, so set a knob before locking it.",
+  "controllers": [
+    {
+      "type": 10,
+      "label": "Sample",
+      "number": 0,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 8,
+      "label": "Sample",
+      "number": 0,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null,
+      "group": 1
+    },
+    {
+      "type": 1,
+      "label": "Tune",
+      "number": 16,
+      "val": 64,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 9,
+      "label": "Play mode",
+      "number": 17,
+      "val": 3,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null,
+      "discreteValues": [
+        0,
+        1,
+        2,
+        3
+      ],
+      "valueNames": [
+        "Reverse",
+        "Rev loop",
+        "Fwd loop",
+        "Forward"
+      ]
+    },
+    {
+      "type": 0,
+      "label": "Bit red",
+      "number": 18,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Start",
+      "number": 20,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Length",
+      "number": 21,
+      "val": 127,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Loop pos",
+      "number": 22,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Level",
+      "number": 23,
+      "val": 100,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 8,
+      "label": "Filter",
+      "number": 0,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null,
+      "group": 2
+    },
+    {
+      "type": 0,
+      "label": "Cutoff",
+      "number": 74,
+      "val": 127,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Resonance",
+      "number": 75,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Attack",
+      "number": 70,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Decay",
+      "number": 71,
+      "val": 64,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Sustain",
+      "number": 72,
+      "val": 127,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Release",
+      "number": 73,
+      "val": 64,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 1,
+      "label": "Env depth",
+      "number": 77,
+      "val": 64,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 10,
+      "label": "Amp/LFO",
+      "number": 0,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 8,
+      "label": "Amp",
+      "number": 0,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null,
+      "group": 3
+    },
+    {
+      "type": 0,
+      "label": "Attack",
+      "number": 78,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Hold",
+      "number": 79,
+      "val": 127,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Decay",
+      "number": 80,
+      "val": 64,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Overdrive",
+      "number": 81,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Delay",
+      "number": 82,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Reverb",
+      "number": 83,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 1,
+      "label": "Pan",
+      "number": 10,
+      "val": 64,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 0,
+      "label": "Volume",
+      "number": 7,
+      "val": 100,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 8,
+      "label": "LFO",
+      "number": 0,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null,
+      "group": 4
+    },
+    {
+      "type": 1,
+      "label": "Speed",
+      "number": 102,
+      "val": 64,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 9,
+      "label": "Multiplier",
+      "number": 103,
+      "val": 3,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null,
+      "discreteValues": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        15,
+        16,
+        17,
+        18,
+        19,
+        20,
+        21,
+        22,
+        23
+      ],
+      "valueNames": [
+        "BPM 1",
+        "BPM 2",
+        "BPM 4",
+        "BPM 8",
+        "BPM 16",
+        "BPM 32",
+        "BPM 64",
+        "BPM 128",
+        "BPM 256",
+        "BPM 512",
+        "BPM 1K",
+        "BPM 2K",
+        "x1",
+        "x2",
+        "x4",
+        "x8",
+        "x16",
+        "x32",
+        "x64",
+        "x128",
+        "x256",
+        "x512",
+        "x1K",
+        "x2K"
+      ]
+    },
+    {
+      "type": 1,
+      "label": "Fade",
+      "number": 104,
+      "val": 64,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 9,
+      "label": "Wave",
+      "number": 106,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null,
+      "discreteValues": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6
+      ],
+      "valueNames": [
+        "Triangle",
+        "Sine",
+        "Square",
+        "Saw",
+        "Expo",
+        "Ramp",
+        "Random"
+      ]
+    },
+    {
+      "type": 0,
+      "label": "Phase",
+      "number": 107,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    },
+    {
+      "type": 9,
+      "label": "Mode",
+      "number": 108,
+      "val": 0,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null,
+      "discreteValues": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "valueNames": [
+        "Free",
+        "Trig",
+        "Hold",
+        "One",
+        "Half"
+      ]
+    },
+    {
+      "type": 1,
+      "label": "Depth",
+      "number": 109,
+      "val": 64,
+      "min": 0,
+      "max": 127,
+      "note_cc": null,
+      "velocity_cc": null
+    }
+  ]
+}
