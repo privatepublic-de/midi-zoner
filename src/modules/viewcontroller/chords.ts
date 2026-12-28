@@ -1086,7 +1086,7 @@ const LICKS_SLIDER: SliderSpec = {
   label: 'Repeat',
   left: 'Never',
   right: 'Often',
-  title: 'Answers the zone it follows: a phrase you end with a rest is answered in the rest, the same place in the bar a bar later (it stops when you play again). A bass takes a few of its notes, moved with the chords, into the gaps of its own line, and from about a third up doubles a riff you play again; chords answer with the phrase’s rhythm as chord hits, with a little triplet feel, and from about a third up strike along with a rhythm you play again. Live only: a chord loop kept with Rec has chords only (double-click: never)'
+  title: 'Answers the zone it follows: a phrase you end with a rest is answered in the rest, the same place in the bar a bar later (it stops when you play again). A bass takes a few of its notes, moved with the chords, into the gaps of its own line, and from about a third up doubles a riff you play again; chords answer with the phrase’s rhythm as chord hits, with a little triplet feel, and from about a third up strike along with a rhythm you play again. Live only: a chord loop has chords only (double-click: never)'
 };
 
 const MIDDLE: Partial<Record<keyof ChordSettings, number>> = { busy: 0.5, fills: 0, licks: 0, length: 0.5, accents: 0.5, tensions: 0.5, register: 0, spread: 0, harmony: 0.3, colour: 0.4, bass: 0.5, vary: 0, changes: 0.5, unfold: 0, sync: 0, bark: 0 };

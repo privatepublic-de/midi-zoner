@@ -643,7 +643,7 @@ const SHOTS = {
     await view('cards');
   },
   // ---- animations ----
-  // Recording a loop: Rec on a 1, a phrase, Rec again; it plays at once (Pluck has an input of its own)
+  // Recording a loop: Loop on a 1, a phrase, Loop again; it plays at once (Pluck has an input of its own)
   async 'anim-loop-record'() {
     await viewport(W, 1200);
     await view('tracks');
@@ -655,7 +655,7 @@ const SHOTS = {
     pointerAt = [r.x + 200, r.y + r.height - 20];
     await wait(300);
     const beat = 60000 / TEMPO;
-    const chip = `${zoneSel(4)} .showloop`;
+    const chip = `${zoneSel(4)} .showloopsw`;
     const chipText = () => js(`document.querySelector('${chip}').textContent.replace(/\\s+/g, ' ').trim()`);
     const chipLog = [];
     const logger = DEBUG ? setInterval(() => chipText().then((t) => (chipLog.length === 0 || chipLog[chipLog.length - 1][1] !== t) && chipLog.push([Date.now() % 100000, t])), 50) : null;
@@ -663,11 +663,11 @@ const SHOTS = {
     // Pluck's row grows a take lane once it records: Arp's row below keeps the crop steady
     await record('anim-loop-record', [zoneSel(4), zoneSel(5)], async () => {
       await transport(true);
-      // Rec late in bar 1: it waits for the coming 1 (blinks)
+      // Loop late in bar 1: it waits for the coming 1 (blinks)
       await wait(1300);
       await glideClick(chip, 0, 600);
       // recording from that 1: two bars of a phrase in eighths
-      await cdp.until(`/Rec 1/.test(document.querySelector('${chip}').textContent)`, 5000, 'the recording');
+      await cdp.until(`/Loop 1/.test(document.querySelector('${chip}').textContent)`, 5000, 'the recording');
       const phrase = ['D4', 'F4', 'A4', 'C5', 'A4', 'F4', 'G4', 'E4', 'D4', 'E4', 'F4', 'A4', 'G4', 'E4', 'C4', 'D4'];
       const t0 = Date.now();
       const playing = (async () => {
@@ -679,9 +679,9 @@ const SHOTS = {
           await js(`__check.play([0x80, ${n}, 0], 'pads'); true`);
         }
       })();
-      // Rec again while the chip says a press makes 2 bars (it says so for a bar, from the middle
+      // Loop again while the chip says a press makes 2 bars (it says so for a bar, from the middle
       // of the second): the loop closes at that 1 and plays at once
-      await cdp.until(`/Rec 2/.test(document.querySelector('${chip}').textContent)`, 8000, 'Rec 2');
+      await cdp.until(`/Loop 2/.test(document.querySelector('${chip}').textContent)`, 8000, 'Loop 2');
       const r = await rect(chip);
       await glide(r.x + r.width / 2, r.y + r.height / 2, 500);
       await wait(400);
@@ -744,7 +744,7 @@ const SHOTS = {
     await dock(false);
     await transport(true);
     await bars(1);
-    await click(`${zoneSel(4)} .showloop`);
+    await click(`${zoneSel(4)} .showloopsw`);
     const line = ['D4', 'F4', 'A4', 'C5', 'A4', 'F4', 'G4', 'E4', 'D4', 'A3', 'C4', 'D4'];
     for (const n of line) {
       await js(`__check.play([0x90, ${pitch(n)}, 96], 'pads'); true`);
@@ -795,7 +795,7 @@ async function main() {
     await click('.tc-keep');
     await wait(500);
     // Keys keeps the chords it works out from the lead's loop as its own loop (Bass gets one with it)
-    await click(`${zoneSel(1)} .showloop`);
+    await click(`${zoneSel(1)} .showloopsw`);
     await wait(1500);
     const loops = await js(`JSON.parse(localStorage.zones).list.map(z => z.label + ':' + !!(z.arrangements[0].loop))`);
     console.log('  loops:', loops.join(' '));

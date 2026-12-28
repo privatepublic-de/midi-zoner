@@ -2098,15 +2098,6 @@ body:not(.track-view):not(.minimized) #zones > .zone:not(.chords-zone) > .channe
   display: none;
 }
 
-/* the switches' small words are for the cards; the Tracks header shows "Loop 4", the mini view none */
-body.minimized .channels .ch.showloopsw > .sw-extra,
-body.track-view .channels .ch.showloopsw .sw-unit {
-  display: none;
-}
-/* cards: a chords zone has no Take chip (it plays chords, not a take) */
-body:not(.track-view):not(.minimized) #zones > .zone.chords-zone > .channels > .loopgroup > .ch.showtake {
-  display: none;
-}
 
 /* the Controllers chip says CC where there is little room (Tracks header) */
 .channels .ch.showccs > .cc-long,
@@ -2195,9 +2186,7 @@ body:not(.track-view):not(.minimized) #zones > .zone > .channels {
   > :is(.ch.showseq, .loopgroup, .ch.showccs)::before { display: none; }
   > .ch.showccs > .cc-long { display: inline; }
   > .ch.showccs > .cc-short { display: none; }
-  /* only switches what plays (Nov 21, the user's pick from mocks): recording loops and making them
-     are in the Tracks view; a switch's › opens its panel (Loop's: the takes) */
-  > .loopgroup > :is(.ch.showtake, .ch.showloop),
+  /* a switch's › opens its panel (Loop's: its menu) */
   > .ch.showccs { display: none; }
   /* LED switches (Nov 21, the user's pick from mocks: the filled slabs looked bureaucratic): a light
      that glows while on, the zone colour as a soft wash; what they play is in their tooltips */
@@ -2233,9 +2222,11 @@ body:not(.track-view):not(.minimized) #zones > .zone > .channels {
       box-shadow: inset 0 0 0 1px #4a5058;
     }
     &:hover { border-color: var(--slate-dim); color: var(--text-base-color); }
-    .sw-extra { display: none; }
   }
-  > .loopgroup > .ch.showloopsw.loop-none { opacity: 0.45; }
+  /* room for its length, so Arp doesn't move when a recording starts or ends */
+  > .loopgroup > .ch.showloopsw { min-width: 76px; }
+  /* Dub joins it once there is a loop, the › after it */
+  > .loopgroup > .ch.showloop { border-radius: 0; }
   /* › opens the switch's panel; Loop's is a button of its own joined to it (it lights apart) */
   > .ch:is(.showseq, .showarp) { padding-right: 0; gap: 6px; }
   > .ch > .sw-open { margin-left: -5px; }
@@ -2262,12 +2253,8 @@ body:not(.track-view):not(.minimized) #zones > .zone > .channels {
     /* › as the others, down while its menu is open (Dec 28: always down looked off) */
     &.contextMenuTrigger { outline: none; box-shadow: none; color: var(--text-base-color); > .material-icons { transform: none; } }
     &.none { cursor: default; > .material-icons { opacity: 0.35; } }
-    /* a take plays along: the › in the switches' green (dim while it waits for the loop), so
-       nothing changes its width */
+    /* a take plays along: the › in the switches' green, so nothing changes its width */
     &.along { color: var(--live); > .material-icons { filter: drop-shadow(0 0 3px var(--live)); } }
-    &.along.waits { color: color-mix(in srgb, var(--live) 45%, #3b4047); > .material-icons { filter: none; } }
-    /* what you play is being kept as the next take */
-    &.recording { background: #e5484d; border-color: #e5484d; color: #fff; cursor: default; }
   }
 }
 body:not(.track-view):not(.minimized) #zones > .zone.fold-seq > .channels > .showseq > .sw-open > .material-icons,
@@ -4626,6 +4613,25 @@ input[type='range'] {
   .tk-len,
   .tk-when {
     text-align: right;
+  }
+  /* a card's: what can be done with a take is on its row */
+  &.by-row {
+    grid-template-columns: max-content 96px max-content max-content max-content max-content 16px;
+    column-gap: 10px;
+    > li.take-act > span { grid-column: 1 / -1; }
+    > li.take-row { cursor: default; }
+    > li.take-row:hover { background: rgba(255, 255, 255, 0.05); color: inherit; .tk-when { color: var(--slate-dim); } }
+  }
+  .tk-act {
+    padding: 0 8px;
+    line-height: 20px;
+    border: 1px solid var(--slate-line);
+    border-radius: var(--radius);
+    background: var(--slate-raise);
+    color: var(--text-base-color);
+    cursor: pointer;
+    &:hover { border-color: var(--slate-dim); }
+    &.lit { background: var(--on); border-color: var(--on); color: var(--on-text); }
   }
   /* the take's notes in small */
   .tk-preview {
@@ -7389,13 +7395,10 @@ body:not(.track-view):not(.minimized) #zones > .zone > .channels .ch:is(.showseq
 }
 
 /* =============================================================
-   LOOP CHIPS
-   The zone's looper, a group of its own (track-view.ts updateLoopChips()): two joined
-   halves. The switch "Loop 4" is lit while the loop plays, like Seq and Arp (also on a
-   muted zone: mute is for what you play), unlit when it's off, dim with no loop. The
-   recorder says what a press does: "Rec" (no loop) or "Dub" (overdub it); red "Rec 2" /
-   "Dub 4" while it runs; blinking while it waits for its 1 (off ↔ red) or its end
-   (red ↔ off).
+   LOOP (track-view.ts updateLoopChips())
+   Loop is one button: no loop, a red ring (a press records); red "Loop 2" while recording,
+   blinking while it waits for its 1 (off / red) or its end (red / off); then the loop's
+   switch, an LED switch as Seq and Arp. Dub joins it only while there is a loop.
    ============================================================= */
 
 .zone .channels .loopgroup .ch {
@@ -7404,60 +7407,94 @@ body:not(.track-view):not(.minimized) #zones > .zone > .channels .ch:is(.showseq
   white-space: nowrap;
 }
 
-.zone .channels .ch.showloopsw {
-  min-width: 50px;
-  border-top-right-radius: 0;
-  border-bottom-right-radius: 0;
+.zone .channels .loopgroup .ch.showloopsw {
+  justify-content: flex-start;
+}
+.zone .channels .ch.showloopsw .sw-extra {
+  font-size: inherit;
+  font-weight: 600;
 }
 
-.zone .channels .ch.showloop {
-  min-width: 40px;
-  margin-left: -1px;
-  border-top-left-radius: 0;
-  border-bottom-left-radius: 0;
+#zones#zones#zones > .zone > .channels > .loopgroup > .ch.showloop {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 0;
+  height: 22px;
+  padding: 0 8px;
+  line-height: 22px;
 }
-
-.zone .channels .ch.showloopsw.loop-on {
-  background-color: var(--on);
-  border-color: var(--on);
-  color: var(--on-text);
-}
-
-.zone .channels .ch.showloopsw.loop-none {
-  color: var(--slate-dim);
-  opacity: 0.6;
-  pointer-events: none;
-}
-
-/* the Take chip: only on zones with takes; lit while one plays along, dimmed while the loop plays instead */
-.zone .channels .ch.showtake {
+#zones#zones#zones > .zone > .channels > .loopgroup > .ch.showloop[hidden] {
   display: none;
-  min-width: 46px;
-  margin-right: 6px;
-}
-.zone.has-takes .channels .ch.showtake {
-  display: flex;
-}
-.zone .channels .ch.showtake.take-on {
-  background-color: var(--on);
-  border-color: var(--on);
-  color: var(--on-text);
-}
-.zone .channels .ch.showtake.take-on.take-quiet {
-  opacity: 0.5;
 }
 
-.zone .channels .ch.showloop.loop-rec {
-  background-color: var(--danger);
-  border-color: var(--danger);
+/* one outline round the whole button, drawn by the group (Dec 28, the user: each part's own border
+   looked chopped off and changed by itself when pointed at); its parts have only a line between them */
+#zones#zones#zones > .zone > .channels > .loopgroup {
+  --loop-line: var(--slate-line);
+  --loop-radius: var(--radius);
+  position: relative;
+  gap: 0;
+  > * {
+    margin: 0;
+    border: 0 solid var(--loop-line);
+    border-radius: 0;
+  }
+  > :is(.showloop, .sw-takes) { border-left: 1px solid color-mix(in srgb, var(--loop-line) 50%, var(--slate-line)); }
+  > .showloopsw { border-radius: var(--loop-radius) 0 0 var(--loop-radius); }
+  &::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border: 1px solid var(--loop-line);
+    border-radius: var(--loop-radius);
+    pointer-events: none;
+  }
+  &:hover { --loop-line: var(--slate-dim); }
+  &:has(> .showloopsw:is(.loop-on:not([data-flip='off']), [data-flip='on'])) {
+    --loop-line: color-mix(in srgb, var(--zone-color) 55%, var(--slate-line));
+    &:hover { --loop-line: color-mix(in srgb, var(--zone-color) 85%, var(--slate-line)); }
+  }
+  /* red while recording (overdubbing only Dub is: the loop plays on) */
+  &:has(> .showloopsw:is(.loop-wait, .loop-rec, .loop-closing)),
+  &:has(> .showloopsw:is(.loop-wait, .loop-rec, .loop-closing)):hover { --loop-line: var(--danger); }
+}
+body:not(.track-view) #zones#zones#zones > .zone > .channels > .loopgroup > .sw-takes {
+  border-radius: 0 var(--loop-radius) var(--loop-radius) 0;
+}
+/* Tracks has no ›: Dub ends the button, or Loop alone is all of it */
+body.track-view #zones#zones#zones > .zone > .channels > .loopgroup {
+  --loop-radius: var(--radius-lg);
+  > .showloop { border-radius: 0 var(--loop-radius) var(--loop-radius) 0; }
+  > .showloopsw:not(:has(+ .showloop:not([hidden]))) { border-radius: var(--loop-radius); }
+}
+/* the other switches keep their colour when pointed at while on, as Loop does */
+body:not(.minimized) #zones#zones > .zone {
+  &.show-seq > .channels > .ch.showseq:not(.pending):hover,
+  & > .channels > .ch.showarp.selected:not(.pending):hover,
+  &.chords-on:not(.chords-finished) > .channels > .ch.showchords:not(.pending):hover {
+    border-color: color-mix(in srgb, var(--zone-color) 85%, var(--slate-line));
+  }
+}
+
+/* (the id three times: over each view's own switch look) a press records */
+#zones#zones#zones > .zone > .channels > .loopgroup > .ch.showloopsw.loop-none:not(.loop-never)::before {
+  background: transparent;
+  box-shadow: inset 0 0 0 1.5px #b8484c;
+}
+.zone .channels .ch.showloopsw.loop-never {
+  opacity: 0.45;
+}
+
+/* red: recording or overdubbing, a press ends it */
+#zones#zones#zones > .zone > .channels > .loopgroup > .ch:is(.loop-wait, .loop-rec, .loop-closing) {
+  background: var(--danger);
   color: #fff;
+  &::before { background: #fff; box-shadow: none; }
 }
-
-.zone .channels .ch.showloop.loop-wait {
+#zones#zones#zones > .zone > .channels > .loopgroup > .ch.loop-wait {
   animation: loop-wait 0.5s steps(1) infinite;
 }
-
-.zone .channels .ch.showloop.loop-closing {
+#zones#zones#zones > .zone > .channels > .loopgroup > .ch.loop-closing {
   animation: loop-closing 0.5s steps(1) infinite;
 }
 
@@ -8681,7 +8718,6 @@ body.track-view:not(.minimized) #zones > .zone {
     }
     &:hover { border-color: var(--slate-dim); color: var(--text-base-color); }
   }
-  & > .channels > .loopgroup { gap: 4px; }
   &.show-seq:not(.chords-zone) > .channels > .ch.showseq,
   &:not(.chords-zone) > .channels > .ch.showarp.selected,
   & > .channels > .loopgroup > .ch.showloopsw.loop-on,

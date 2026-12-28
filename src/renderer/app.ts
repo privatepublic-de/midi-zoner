@@ -1129,7 +1129,7 @@ document.addEventListener('DOMContentLoaded', function () {
   /** Mackie Rec's LED: lit while the selected zone records or overdubs its loop, flashing while it waits for a 1 */
   const recLed = (): number => {
     const zone = mackieSelectedZone !== null ? zones.list[mackieSelectedZone] : undefined;
-    const state = zone?.loopChip.state;
+    const state = zone?.loopState;
     return state === 'rec' ? 127 : state === 'wait' || state === 'closing' ? 1 : 0;
   };
   let lastRecLed = 0;

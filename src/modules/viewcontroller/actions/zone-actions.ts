@@ -4,7 +4,7 @@ import { ActionContext, ActionHelpers, ActionMap } from '../types';
 import { ipcRenderer } from 'electron';
 import { MpeMode, sanitizeBendRange, sanitizePressureFrom, zoneInputClaims } from '../../zone/mpe';
 import { ARRANGEMENT_LETTERS, labelForZone } from '../action-labels';
-import { playChords, stopChords, toggleChords, alignToLine, chordsTakeAlongChanged } from '../chords';
+import { playChords, stopChords, toggleChords, alignToLine } from '../chords';
 import { importMidiFile } from '../midi-import';
 import { togglePanel } from '../silent-panels';
 
@@ -251,13 +251,6 @@ export function createZoneActions(
             toast(result.message, { warning: result.warning });
           }
         });
-    },
-    // the shown take plays along (as if played, from bar 1 of every run), or none
-    zone_take_play: () => {
-      if (zone.chords) return;
-      zone.setPlayTake(zone.playingTake ? null : takeStore.shownTake(zone.id)?.id ?? null);
-      chordsTakeAlongChanged(zone);
-      updateValuesForZone(zoneindex);
     },
     // the cards' folds: show or hide a panel, the feature stays as it is
     zone_fold_seq: () => {

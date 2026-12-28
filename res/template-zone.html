@@ -32,27 +32,20 @@
     ><span class="sw-name">Arp</span><a class="sw-open" data-action="${index}:zone_fold_arp" title="Show or hide the arp's settings"><i class="material-icons">expand_more</i></a></div>
     <div class="loopgroup">
       <div
-        class="ch showtake"
-        data-action="${index}:zone_take_play"
-        title="Play the shown take along from bar 1 of every run, as if played on/off"
-      >
-        Take
-      </div>
-      <div
         class="ch showloopsw"
         data-action="${index}:zone_loop_on"
-        title="No loop yet: record one with Rec"
+        title="Loop: press on a 1, play, press on a later 1; it goes round from there"
       >
         Loop
       </div>
-      <a class="sw-takes none" title="No takes yet"><i class="material-icons">expand_more</i></a>
       <div
         class="ch showloop"
         data-action="${index}:zone_loop"
-        title="Rec: press on a 1 to record a loop, on a later 1 to close it; it plays at once. A little late is fine: the bar before counts as its pick-up"
+        title="Dub: press on a 1 to add to the loop, on a later 1 to end it"
       >
-        Rec
+        Dub
       </div>
+      <a class="sw-takes none" title="No loop and no takes yet"><i class="material-icons">expand_more</i></a>
     </div>
     <div
       class="ch showccs"

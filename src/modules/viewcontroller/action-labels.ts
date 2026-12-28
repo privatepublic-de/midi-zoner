@@ -126,7 +126,6 @@ const ACTION_LABEL_OVERRIDES: Record<string, string | OverrideFn> = {
 
   toggle_seq: 'Sequencer On/Off',
   zone_loop_on: 'Loop On/Off',
-  zone_take_play: 'Play Along On/Off',
   zone_loop_mpe_clear: 'Clear Loop MPE',
   zone_chords_on: 'Chords On/Off',
   zone_chords_play: (part: string) => `Play ${PART_NAME[part as ChordPart] ?? 'Chords'}`,

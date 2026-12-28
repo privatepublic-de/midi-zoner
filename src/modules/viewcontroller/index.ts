@@ -432,20 +432,20 @@ function applyPendingToggles(): void {
 }
 
 /**
- * The loop button (the zone's Loop chip, Mackie Rec): records a loop, closes it, overdubs
- * it, at the nearest 1 (see zone/looper.ts); two quick presses clear it
+ * A press that records (Loop without a loop or while it's recorded, Dub, Mackie Rec): records a
+ * loop, closes it, overdubs it, at the nearest 1 (see zone/looper.ts)
  */
 function loopZone(index: number): void {
   const zone = zones.list[index];
   if (!zone) return;
-  // a chords zone's Rec keeps the chords heard as its loop (again: replacing it), from its chip or Mackie
+  // a chords zone keeps the chords heard as its loop (Mackie Rec again: replacing it)
   if (zone.chords) {
     keepChords(zone);
     return;
   }
   // the undo snapshot is taken before, but only handed over when the loop changed
   const before = JSON.stringify(zones);
-  afterLoop(index, before, zone.loopPress(performance.now()));
+  afterLoop(index, before, zone.loopPress());
 }
 
 /** Recordings and overdubs that end on this tick (`elapsed`: ticks since the section began) */
@@ -478,14 +478,12 @@ function afterLoop(index: number, before: string, result: PressResult): void {
   let label = '';
   if (result.kind === 'recorded') label = 'Record Loop';
   else if (result.kind === 'dubbed' && result.added > 0) label = 'Overdub Loop';
-  else if (result.kind === 'cleared') label = 'Clear Loop';
   else if (result.kind === 'empty') toast(`${name}: nothing played, no loop`);
   if (label) {
     undoHistory.beforeAction(before, labelForZone(zone, index, label));
     updateValuesForZone(index);
     triggerSave();
     window.dispatchEvent(new CustomEvent(UPDATE_ZONE_VIEW_EVENT, { detail: zone }));
-    if (result.kind === 'cleared') toast(`${name}: loop cleared`);
   }
   // the chords zones following this zone's line: their chords become loops too
   if (label && (result.kind === 'recorded' || result.kind === 'dubbed')) chordsLineLoopChanged(zone);
@@ -514,8 +512,11 @@ function actionHandler(ev: MouseEvent, overrideaction?: string): void {
     actionString = element.getAttribute('data-focus-change');
     actionString += ':' + (ev.type == 'focus' ? 1 : 0);
   }
-  if (actionString!.endsWith(':zone_loop')) {
-    loopZone(parseInt(actionString!));
+  // Dub and Mackie Rec, and Loop while there is no loop to switch: they go by the nearest 1
+  // (a waiting switch landing on a loop cleared meanwhile records nothing)
+  const loopPressed = actionString!.endsWith(':zone_loop_on') && !zones.list[parseInt(actionString!)]?.loop;
+  if (actionString!.endsWith(':zone_loop') || loopPressed) {
+    if (!landingToggles) loopZone(parseInt(actionString!));
     return;
   }
   {

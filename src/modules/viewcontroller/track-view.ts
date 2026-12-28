@@ -18,7 +18,7 @@ import { escapeHTML, setRangeValue } from '../domutils';
 import { DIV_TICKS, PPQ } from '../zone/seq-layer';
 import { analyse, quantize, quantizeStarts, applyToSequence, swingFor, stepPos, DIV_NAMES, PlayedNote, Quantized } from '../zone/take-quantize';
 import { toast } from './toast';
-import { pendingOf, toggleBoundary } from './pending-toggles';
+import { dropToggle, pendingOf, toggleBoundary } from './pending-toggles';
 import { initTakeEditor, drawTakeEditor, refitTakeEditor, TakeTarget } from './take-editor';
 
 /** The one sentence on how takes come about (lane strip, the notes editor's tab) */
@@ -226,101 +226,78 @@ function kitLit(now: number): boolean {
   return getZones().some((z) => z.chords?.part === 'drums' && z.drumLights.some((l) => now - l.at < KIT_LIT_MS));
 }
 
-/** The Loop chips: "Loop 4", "Rec 2" (recording), "Dub 4" (overdubbing), blinking while they wait */
+/**
+ * The loop's buttons. Loop: no loop, a red ring (a press records); red "Loop 2" while recording (the
+ * length a press makes now), blinking while it waits for a 1; with a loop its switch, "Loop 2".
+ * Dub, only beside a loop: overdubs it, red meanwhile
+ */
 function updateLoopChips(): void {
   for (const zone of getZones()) {
-    const chip = zone.elements.zoneElement?.querySelector('.showloop');
-    if (!chip) continue;
-    // a chords zone's Rec keeps the chords heard: it never records or overdubs, so it always says Rec
-    const { label, state } = zone.chords ? { label: 'Rec', state: 'off' } : zone.loopChip;
-    if (chip.textContent !== label) chip.textContent = label;
-    for (const s of ['wait', 'rec', 'closing']) chip.classList.toggle(`loop-${s}`, s === state);
-    const title = zone.chords
-      ? zone.loop
-        ? `Rec: keep the chords heard as the loop again, replacing Loop · ${Take.lengthLabel(zone.loop.length, currentMeter())} (⌘Z brings it back)`
-        : 'Rec: keep the chords heard as the loop, the rest worked out from the line'
-      : loopChipTitle(zone, state);
-    if ((chip as HTMLElement).title !== title) (chip as HTMLElement).title = title;
-    // the loop's switch beside it: its length, lit while it plays
     const sw = zone.elements.zoneElement?.querySelector('.showloopsw') as HTMLElement | null;
-    if (!sw) continue;
+    const dub = zone.elements.zoneElement?.querySelector('.showloop') as HTMLElement | null;
+    if (!sw || !dub) continue;
     const loop = zone.loop;
-    const length = loop ? Take.lengthLabel(loop.length, currentMeter()) : '';
-    // "Loop 4 bars" in cards, "Loop 4" in the Tracks header (the unit hidden there)
-    const [n, ...unit] = length.split(' ');
-    const swHtml = loop
-      ? `<span class="sw-name">Loop</span><small class="sw-extra">${escapeHTML(n)}<span class="sw-unit"> ${escapeHTML(unit.join(' '))}</span></small>`
-      : '<span class="sw-name">Loop</span>';
-    if (sw.dataset.html !== swHtml) {
-      sw.dataset.html = swHtml;
-      sw.innerHTML = swHtml;
+    const state = zone.loopState;
+    const recording = zone.looper.mode === 'rec';
+    const meter = currentMeter();
+    const ticks = loop
+      ? loop.length
+      : recording && state !== 'wait'
+        ? zone.looper.to !== null
+          ? zone.looper.to - zone.looper.from
+          : zone.loopPressLength()
+        : 0;
+    const length = ticks ? Take.lengthLabel(ticks, meter) : '';
+    const html = `<span class="sw-name">Loop</span>${ticks ? ` <small class="sw-extra">${escapeHTML(length.split(' ')[0])}</small>` : ''}`;
+    if (sw.dataset.html !== html) {
+      sw.dataset.html = html;
+      sw.innerHTML = html;
     }
-    sw.classList.toggle('loop-none', !loop);
+    sw.classList.toggle('loop-none', !loop && !recording);
+    // drums play live only: nothing to record
+    sw.classList.toggle('loop-never', zone.chords?.part === 'drums');
     sw.classList.toggle('loop-on', !!loop && zone.loopOn);
-    // cards have no Rec: loops are made in the Tracks view
-    const where = document.body.classList.contains('track-view') ? '' : ' in the Tracks view';
-    const swTitle = zone.chords
-      ? !loop
-        ? `No chord loop yet: keep one with Rec${where}`
-        : zone.loopOn
-          ? `Chord loop (${length}) on: it plays instead of following live. Click: follow live, kept`
-          : `Chord loop (${length}) off: following live. Click: play the loop`
-      : !loop
-      ? `No loop yet: record one with Rec${where}`
-      : zone.loopOn
-        ? `Loop (${length}) on: it plays, also on a muted zone. Click: off, kept`
-        : `Loop (${length}) off: kept, silent. Click: on`;
-    // what the cards' "Start plays" row used to note
-    const fresh = loop && zone.looper.lastRun ? ` · ${zone.looper.lastRun === 'dub' ? 'overdubbed' : 'recorded'} in this run` : '';
-    if (sw.title !== swTitle + fresh) sw.title = swTitle + fresh;
-    updateTakeChip(zone);
+    dub.hidden = !loop || !!zone.chords;
+    for (const s of ['wait', 'rec', 'closing']) {
+      sw.classList.toggle(`loop-${s}`, recording && s === state);
+      dub.classList.toggle(`loop-${s}`, !recording && s === state);
+    }
+    const title = loopTitle(zone, length);
+    if (sw.title !== title) sw.title = title;
+    const dubTitle = {
+      off: `Dub: press on a 1 to add to the loop, on a later 1 to end it`,
+      wait: 'Overdubbing starts on the next 1 (press again: cancel)',
+      rec: 'Overdubbing: press on a 1 to end it',
+      closing: 'Overdubbing ends on the next 1 (pressed too late? Press again: it ends at the 1 just passed)'
+    }[state];
+    if (dub.title !== dubTitle) dub.title = dubTitle;
   }
 }
 
-/** The Take chip (zones with takes): "Take 3" lit while that take plays along, dim while the loop plays instead */
-function updateTakeChip(zone: Zone): void {
-  const el = zone.elements.zoneElement;
-  const chip = el?.querySelector('.showtake') as HTMLElement | null;
-  if (!el || !chip) return;
-  const takes = takeStore.of(zone.id);
-  const has = takes.length > 0 && !zone.chords;
-  if (el.classList.contains('has-takes') !== has) el.classList.toggle('has-takes', has);
-  if (!has) return;
-  const playing = zone.playingTake;
-  const quiet = !!playing && !!zone.loop && zone.loopOn;
-  const shown = takeStore.shownTake(zone.id);
-  // the take it plays along, else the one it would (the shown take)
-  const named = playing ?? shown;
-  const label = named ? `Take ${takes.indexOf(named) + 1}` : 'Take';
-  if (chip.textContent !== label) chip.textContent = label;
-  chip.classList.toggle('take-on', !!playing);
-  chip.classList.toggle('take-quiet', quiet);
-  const title = playing
-    ? quiet
-      ? `${label} plays along, quiet while the loop plays (Loop off: it's heard again). Click: off`
-      : `${label} plays along from bar 1 of every run, as if played: chords follow it, Rec loops bars of it. Click: off`
-    : `Play Take ${shown ? takes.indexOf(shown) + 1 : ''} along from bar 1 of every run, as if played (chords follow it, Rec loops bars of it)`;
-  if (chip.title !== title) chip.title = title;
-}
-
-/** What the Loop chip does next, in its tooltip */
-function loopChipTitle(zone: Zone, state: string): string {
-  const mode = zone.looper.mode === 'dub' ? 'Overdubbing' : 'Recording';
-  const length = zone.loop ? Take.lengthLabel(zone.loop.length, currentMeter()) : '';
-  switch (state) {
-    case 'wait':
-      return `${mode} starts on the next 1 (press again: cancel)`;
-    case 'rec':
-      return zone.looper.mode === 'dub'
-        ? 'Overdubbing: press on a 1 to end it'
-        : `Recording: a press now makes a loop of ${Take.lengthLabel(zone.loopPressLength(), currentMeter())} (it counts for the nearest 1)`;
-    case 'closing':
-      return `${mode} ends on the next 1 (pressed too late? Press again: it ends at the 1 just passed)`;
-    default:
-      return zone.loop
-        ? `Dub: press on a 1 to overdub the ${length} loop, on a later 1 to end it; twice quickly clears the loop`
-        : 'Rec: press on a 1 to record a loop, on a later 1 to close it; it plays at once. A little late is fine: the bar before counts as its pick-up';
+/** What a press on Loop does next, in its tooltip */
+function loopTitle(zone: Zone, length: string): string {
+  const loop = zone.loop;
+  if (zone.chords) {
+    if (zone.chords.part === 'drums') return 'Drums play live for now, they keep no loop yet';
+    if (!loop) return 'Loop: keep the chords heard as the loop, the rest worked out from the line';
+    return zone.loopOn
+      ? `Chord loop (${length}) on: it plays instead of following live. Click: follow live, kept`
+      : `Chord loop (${length}) off: following live. Click: play the loop`;
   }
+  if (!loop) {
+    switch (zone.loopState) {
+      case 'wait':
+        return 'Recording starts on the next 1 (press again: cancel)';
+      case 'rec':
+        return `Recording: a press now makes a loop of ${length} (it counts for the nearest 1)`;
+      case 'closing':
+        return 'Recording ends on the next 1 (pressed too late? Press again: it ends at the 1 just passed)';
+      default:
+        return 'Loop: press on a 1, play, press on a later 1; it goes round from there (a little late is fine)';
+    }
+  }
+  const fresh = zone.looper.lastRun ? ` · ${zone.looper.lastRun === 'dub' ? 'overdubbed' : 'recorded'} in this run` : '';
+  return (zone.loopOn ? `Loop (${length}) on: it plays, also on a muted zone. Click: off, kept` : `Loop (${length}) off: kept, silent. Click: on`) + fresh;
 }
 
 /** Whether a sequence has notes to show, even while it's off */
@@ -370,36 +347,8 @@ function drawCards(): void {
 const cardTakesKeys = new WeakMap<HTMLElement, string>();
 
 /**
- * What a zone plays by itself at the next Start, in words: the loop, the take playing along,
- * the sequence, a chords zone's chords; and what waits or is off (`note`)
- */
-function startPlays(zone: Zone): { items: string[]; note: string } {
-  const items: string[] = [];
-  const notes: string[] = [];
-  const meter = currentMeter();
-  const loop = zone.loop;
-  const loopPlays = !!loop && zone.loopOn && (!zone.chords || zone.chordsOn);
-  if (loop && loopPlays) items.push(`Loop · ${Take.lengthLabel(loop.length, meter)}`);
-  const along = zone.playingTake;
-  if (along) {
-    const name = `Take ${takeStore.of(zone.id).indexOf(along) + 1}`;
-    if (loopPlays) notes.push(`${name} waits while the loop plays`);
-    else items.push(`${name} along`);
-  }
-  if (zone.chords) {
-    if (zone.chordsOn && !loopPlays) items.push(`${PART_NAME[zone.chords.part]}, live`);
-  } else if (zone.sequence.active && seqHasNotes(zone.sequence)) {
-    items.push('Seq');
-  }
-  if (zone.looper.lastRun !== null && loop) notes.push(zone.looper.lastRun === 'dub' ? 'overdubbed in this run' : 'recorded in this run');
-  else if (loop && !zone.loopOn) notes.push(`Loop · ${Take.lengthLabel(loop.length, meter)} is off`);
-  return { items, note: notes.join(', ') };
-}
-
-/**
- * The card's takes: the › beside the Loop switch opens them (Play along, Delete; Dec 28, was a
- * plate on the lane). It is the switches' green while a take plays along (dim while that
- * waits for the loop) and is red while running once you play: that is kept as the next take
+ * The › beside a card's Loop: its menu (Clear, the takes, Make loop, Play along). It is the
+ * switches' green while a take plays along
  */
 function updateCardTakes(zone: Zone, el: HTMLElement): void {
   const button = el.querySelector<HTMLElement>('.loopgroup > .sw-takes');
@@ -407,25 +356,15 @@ function updateCardTakes(zone: Zone, el: HTMLElement): void {
   const takes = takeStore.of(zone.id);
   // a drums zone records no takes and plays none along: takes from before it played drums wait unseen
   const drums = zone.chords?.part === 'drums';
-  const recording = !drums && timeline.running && takeStore.isRecording(zone.id);
-  const playing = drums || zone.chords ? null : zone.playingTake;
-  // the take playing along waits while the loop plays (the loop took over)
-  const waits = !!playing && !!zone.loop && zone.loopOn;
-  const key = [playing?.id, takeStore.version, takes.length, waits, recording, drums].join('|');
+  const along = zone.takeAlong;
+  const key = [along?.id, takeStore.version, takes.length, !!zone.loop, drums].join('|');
   if (cardTakesKeys.get(el) === key) return;
   cardTakesKeys.set(el, key);
-  const n = playing ? takes.indexOf(playing) + 1 : 0;
-  button.classList.toggle('none', drums || (!takes.length && !recording));
-  button.classList.toggle('recording', recording);
-  button.classList.toggle('along', !!playing && !recording);
-  button.classList.toggle('waits', waits && !recording);
-  button.title = recording
-    ? `What you play in this run is kept as Take ${Math.min(takes.length + 1, MAX_TAKES)}`
-    : drums || !takes.length
-      ? 'No takes yet'
-      : playing
-        ? `Take ${n} plays along from bar 1 of every run${waits ? ', but waits while the loop plays (Loop off brings it back)' : ''}. Click: takes, Play along, Delete`
-        : `${takes.length} take${takes.length === 1 ? '' : 's'}: what you played, one per Start → Stop. Click: choose one to play along, delete`;
+  const count = drums ? 0 : takes.length;
+  button.classList.toggle('none', !zone.loop && !count);
+  button.classList.toggle('along', !!along);
+  const what = [zone.loop ? 'clear the loop' : '', count ? `${count} take${count === 1 ? '' : 's'} to loop or play along` : ''].filter(Boolean).join(', ');
+  button.title = along ? `Take ${takes.indexOf(along) + 1} plays along from bar 1 of every run. Click: ${what}` : what ? what.charAt(0).toUpperCase() + what.slice(1) : 'No loop and no takes yet';
 }
 
 /** Song position where a waiting toggle lands: the next bar, beat or 16th after `head` */
@@ -1199,9 +1138,8 @@ function drawLane(
     asLoop = false;
   }
   // the take playing along, cycle by cycle from the playhead on (run ticks → song); dashed
-  // while it won't sound (the loop plays instead, or the zone is muted)
-  // (a card's low lane leaves it out while the loop plays instead)
-  const along = mini && loopTake && zone.loopOn ? null : zone.playingTake;
+  // on a muted zone
+  const along = zone.takeAlong;
   if (along) {
     const len = along.length;
     const runNow = elapsedNow + (running ? timeline.sectionStart : 0);
@@ -1209,7 +1147,7 @@ function drawLane(
     const until = runNow + (w - headX) / ppt;
     const anchor = zone.takeAnchor;
     const first = runNow < anchor ? anchor : anchor + Math.floor((runNow - anchor) / len) * len;
-    const quiet = (!!loopTake && zone.loopOn) || !zone.audible;
+    const quiet = !zone.audible;
     feedsArp = zone.arp_enabled;
     for (let c = first; c < until; c += len) {
       const cx = Math.round(x(runToSong(c)));
@@ -1678,11 +1616,17 @@ function drawConversion(
 
 /** On the selected track: browse its takes (‹ ›), and what can be done with the one shown */
 /** The loop's block: framed and named; picked: amber, with handles on its edges; an edge being dragged */
-/** The song lane's name in the track view: what plays by itself, in the cards' "Start plays" words */
+/** The song lane's name in the track view: what plays by itself beside the loop (its block says so) */
 function songLaneName(zone: Zone): string {
-  // the loop's length is on its block
-  const plays = startPlays(zone).items.map((t) => (t.startsWith('Loop') ? 'Loop' : t));
-  if (zone.loop && !plays.includes('Loop')) plays.unshift('Loop off');
+  const plays: string[] = [];
+  if (zone.loop && !zone.loopOn) plays.push('Loop off');
+  const along = zone.takeAlong;
+  if (along) plays.push(`Take ${takeStore.of(zone.id).indexOf(along) + 1} along`);
+  if (zone.chords) {
+    if (zone.chordsOn && !(zone.loop && zone.loopOn)) plays.push(`${PART_NAME[zone.chords.part]}, live`);
+  } else if (zone.sequence.active && seqHasNotes(zone.sequence)) {
+    plays.push('Seq');
+  }
   return plays.join(' · ');
 }
 
@@ -1798,21 +1742,19 @@ function placeTakeChip(
     labelEl.innerHTML = label;
   }
   const loopEl = takeChip.querySelector('.tc-keep') as HTMLElement;
-  const loopText = keepLabel(shown.take);
-  if (loopEl.textContent !== loopText) loopEl.textContent = loopText;
   const loopTitle = zone?.loop
-    ? `This take becomes the zone’s loop in this arrangement, replacing Loop · ${Take.lengthLabel(zone.loop.length, currentMeter())}`
-    : 'This take becomes the zone’s loop in this arrangement';
+    ? `${keepLabel(shown.take)} of this take: the zone’s loop in this arrangement, replacing its loop of ${Take.lengthLabel(zone.loop.length, currentMeter())}`
+    : `${keepLabel(shown.take)} of this take: the zone’s loop in this arrangement`;
   if (loopEl.title !== loopTitle) loopEl.title = loopTitle;
   const alongEl = takeChip.querySelector('.tc-along') as HTMLElement;
-  const along = !!zone && !zone.chords && zone.playingTake === shown.take;
+  const along = !!zone && zone.takeAlong === shown.take;
   alongEl.hidden = !zone || !!zone.chords;
   const alongText = along ? 'Plays along' : 'Play along';
   if (alongEl.textContent !== alongText) {
     alongEl.textContent = alongText;
     alongEl.title = along
       ? `Take ${shown.number} plays along from bar 1 of every run, as if played. Click: off`
-      : `Play Take ${shown.number} along from bar 1 of every run, as if played (chords follow it, Rec loops bars of it)`;
+      : `Play Take ${shown.number} along from bar 1 of every run, as if played (chords follow it, Loop records bars of it)${zone?.loop && zone.loopOn ? '; switches the loop off' : ''}`;
   }
   alongEl.classList.toggle('active', along);
   takeChip.querySelector('.tc-prev')!.classList.toggle('off', shown.number <= 1);
@@ -2026,7 +1968,7 @@ function drawCapture(
     invalidate(); // placed by its width, known from the next frame
   }
   const take = shownTake(capture!.zone)?.take;
-  const text = `Loop ${Take.lengthLabel(capture!.to - capture!.from, take ? takeMeter(take) : timeline.meter)}`;
+  const text = `Make loop · ${Take.lengthLabel(capture!.to - capture!.from, take ? takeMeter(take) : timeline.meter)}`;
   const keepLink = captureButton.querySelector('.cb-loop')!;
   if (keepLink.textContent !== text) keepLink.textContent = text;
   captureButton.style.left = `${Math.max(4, Math.min(w - captureButton.offsetWidth - 4, x1 - captureButton.offsetWidth - 4))}px`;
@@ -2264,10 +2206,12 @@ function startCaptureEdgeDrag(lane: Element, zone: Zone, edge: 'start' | 'end'):
 function clearLoop(zone: Zone): void {
   const index = getZones().indexOf(zone);
   if (index < 0 || !zone.loop || zone.looper.mode !== 'idle') return;
-  commit(index, 'Clear Loop', () => {
+  commit(index, zone.chords ? 'Clear Chord Loop' : 'Clear Loop', () => {
     zone.loop = null;
+    zone.chordPlan = null;
     zone.loopPlayer.release(true);
   });
+  dropToggle(zone, 'zone_loop_on');
   editing = null;
   invalidate();
 }
@@ -2355,46 +2299,70 @@ function openTakeMenu(zone: Zone, anchor: HTMLElement, fromCard = false): void {
   const menu = document.getElementById('contextmenu');
   const index = getZones().indexOf(zone);
   if (!menu || index < 0) return;
-  const list = takeStore.of(zone.id);
-  const shown = takeStore.shownTake(zone.id);
+  // (a drums zone's takes from before it played drums stay unseen)
+  const list = zone.chords?.part === 'drums' ? [] : takeStore.of(zone.id);
+  const shown = list.length ? takeStore.shownTake(zone.id) : null;
   menu.classList.remove('cc-presets-menu');
   // columns: take, length, when (styles.css, #contextmenu.takes-menu)
   menu.classList.add('takes-menu');
+  // a card's: no take is chosen first, each row has what can be done with it (Dec 28, the user: a
+  // ticked take in the loop's menu was a mystery)
+  menu.classList.toggle('by-row', fromCard);
   const now = Date.now();
+  // a card's menu is the loop's: Clear, then the takes a loop can be made of
+  const loop = fromCard && zone.looper.mode === 'idle' ? zone.loop : null;
   menu.innerHTML =
-    '<li class="heading">Takes</li>' +
+    (loop
+      ? `<li class="heading">Loop · ${Take.lengthLabel(loop.length, currentMeter())}</li>` +
+        '<li class="take-act" data-take-act="clear" title="Clear the loop (⌘Z brings it back)"><span>Clear</span></li>'
+      : '') +
+    (loop && list.length ? '<hr/>' : '') +
+    (list.length ? `<li class="heading">${fromCard ? 'Takes: what you played' : 'Takes'}</li>` : '') +
     list
       .map((take, i) => ({ take, i }))
       .reverse()
       .map(
         ({ take, i }) =>
           `<li class="take-row" data-take-index="${i}"${take.at ? ` title="Recorded ${recordedAt(take)}"` : ''}>` +
-          `<i class="material-icons">${take === shown ? 'check' : ''}</i>` +
+          (fromCard ? '' : `<i class="material-icons">${take === shown ? 'check' : ''}</i>`) +
           `<span>Take ${i + 1}</span><canvas class="tk-preview"></canvas><span class="tk-len">${Take.lengthLabel(take.length, takeMeter(take))}</span>` +
           `<span class="tk-when">${recordedWhen(take, now)}</span>` +
+          (fromCard && !zone.chords
+            ? `<a class="tk-act tk-loop" title="${keepLabel(take)} of this take: the zone’s loop in this arrangement${zone.loop ? ', replacing its loop' : ''}">Make loop</a>` +
+              `<a class="tk-act tk-along${zone.takeAlong === take ? ' lit' : ''}" title="Play this take along from bar 1 of every run, as if played (chords follow it), instead of the loop, on/off">Play along</a>`
+            : '') +
           (timeline.running ? '' : `<i class="material-icons tk-del" title="Delete Take ${i + 1} (⌘Z brings it back)">delete</i>`) +
           '</li>'
       )
       .join('');
-  if (fromCard && shown && !zone.chords) {
-    const along = zone.playingTake === shown;
-    // a switch for the checked take (Nov 25, the user's ask): while on, choosing a take moves it;
-    // the menu stays open, its check follows
-    menu.innerHTML +=
-      '<hr/>' +
-      `<li class="take-act" data-take-act="along" title="Play the checked take along from bar 1 of every run, as if played (chords follow it); choosing another take plays that one along">` +
-      `<i class="material-icons">${along ? 'check' : ''}</i><span>Play along</span></li>`;
-    menu.querySelector<HTMLElement>('[data-take-act=along]')!.addEventListener('click', (e) => {
-      e.stopPropagation();
-      const take = takeStore.shownTake(zone.id);
-      if (!take) return window.dispatchEvent(new CustomEvent('closeContextMenu'));
-      const on = zone.playingTake !== take;
-      commit(index, on ? 'Play Along On' : 'Play Along Off', () => zone.setPlayTake(on ? take.id : null));
-      chordsTakeAlongChanged(zone);
-      (e.currentTarget as HTMLElement).querySelector('.material-icons')!.textContent = on ? 'check' : '';
-      invalidate();
-    });
-  }
+  const onRow = (sel: string, f: (take: Take) => void): void =>
+    menu.querySelectorAll<HTMLElement>(sel).forEach((el) =>
+      el.addEventListener('click', (e) => {
+        e.stopPropagation();
+        const take = list[Number(el.closest<HTMLElement>('[data-take-index]')!.dataset['takeIndex'])];
+        if (take) f(take);
+        invalidate();
+      })
+    );
+  onRow('.tk-loop', (take) => {
+    if (keepTake(zone, take)) takeStore.show(zone.id, take);
+    window.dispatchEvent(new CustomEvent('closeContextMenu'));
+  });
+  // the menu stays open: the lit one follows
+  onRow('.tk-along', (take) => {
+    const on = zone.takeAlong !== take;
+    if (on) takeStore.show(zone.id, take);
+    commit(index, on ? 'Play Along On' : 'Play Along Off', () => zone.setPlayTake(on ? take.id : null));
+    chordsTakeAlongChanged(zone);
+    menu.querySelectorAll('[data-take-index]').forEach((li) =>
+      li.querySelector('.tk-along')?.classList.toggle('lit', zone.takeAlong === list[Number((li as HTMLElement).dataset['takeIndex'])])
+    );
+  });
+  menu.querySelector<HTMLElement>('[data-take-act=clear]')?.addEventListener('click', (e) => {
+    e.stopPropagation();
+    clearLoop(zone);
+    window.dispatchEvent(new CustomEvent('closeContextMenu'));
+  });
   // a row's bin: that take goes, the menu stays open, rebuilt (closed when none is left)
   menu.querySelectorAll<HTMLElement>('.tk-del').forEach((bin) =>
     bin.addEventListener('click', (e) => {
@@ -2411,6 +2379,8 @@ function openTakeMenu(zone: Zone, anchor: HTMLElement, fromCard = false): void {
   menu.querySelectorAll('[data-take-index]').forEach((li) =>
     li.addEventListener('click', (e) => {
       e.stopPropagation();
+      // a card's rows have their own buttons
+      if (fromCard) return;
       const take = list[Number((li as HTMLElement).dataset['takeIndex'])];
       if (take) {
         takeStore.show(zone.id, take);
@@ -2747,10 +2717,7 @@ function loopFromTake(zone: Zone, take: Take, from: number, to: number, label = 
   }
   if (take.at) loop.origin = { at: take.at, run: from + take.runOffset };
   commit(index, label, () => {
-    zone.loop = loop;
-    zone.loopOn = true;
-    zone.loopMpe = true;
-    zone.loopPlayer.release(true);
+    zone.playNewLoop(loop);
     const elapsed = timeline.running ? nowTick() - timeline.sectionStart : 0;
     const zoneBar = barLen();
     zone.looper.anchor = timeline.running ? Math.ceil(elapsed / zoneBar) * zoneBar : 0;
@@ -2782,13 +2749,13 @@ function keepRange(take: Take): { from: number; to: number } | null {
   return { from, to };
 }
 
-/** The button that loops a whole take says how long the loop will be: "Loop 4 bars" */
+/** What Make loop makes of a whole take: "Loop · 4 bars" */
 function keepLabel(take: Take): string {
   // (asked every frame for the shown take: worked out again only when takes change)
   const cached = keepLabels.get(take);
   if (cached && cached.version === takeStore.version) return cached.label;
   const range = keepRange(take);
-  const label = range ? `Loop ${Take.lengthLabel(range.to - range.from, take.sectionAt(range.from).meter)}` : 'Loop';
+  const label = range ? `Loop · ${Take.lengthLabel(range.to - range.from, take.sectionAt(range.from).meter)}` : 'Loop';
   keepLabels.set(take, { version: takeStore.version, label });
   return label;
 }
@@ -2838,7 +2805,7 @@ function followShownTake(zone: Zone): void {
   // while a take plays along, the one chosen plays along instead (Nov 25, the user's ask: what
   // comes in at Start shows on the lane, so choosing a take there must change it)
   const index = getZones().indexOf(zone);
-  if (zone.playTake && !zone.chords && zone.playingTake !== take && index >= 0) {
+  if (zone.takeAlong && zone.takeAlong !== take && index >= 0) {
     commit(index, 'Play Along', () => zone.setPlayTake(take.id));
     chordsTakeAlongChanged(zone);
   }
@@ -2922,7 +2889,7 @@ function initTrackView(
     '<a class="tc-prev lightButton" title="An earlier take">‹</a>' +
     '<a class="tc-label lightButton" title="Choose from all takes"></a>' +
     '<a class="tc-next lightButton" title="A later take">›</a>' +
-    '<a class="tc-keep lightButton" title="This take becomes the zone’s loop in this arrangement, replacing its loop">Loop</a>' +
+    '<a class="tc-keep lightButton" title="This take becomes the zone’s loop in this arrangement, replacing its loop">Make loop</a>' +
     '<a class="tc-along lightButton">Play along</a>' +
     '<a class="tc-quantize lightButton" title="Quantize this take">Quantize</a>' +
     '<a class="tc-steps lightButton" title="Turn this take into steps">To steps</a>' +
@@ -2955,7 +2922,7 @@ function initTrackView(
     const zone = getZones()[selected];
     const take = zone && !zone.chords ? shownTake(zone)?.take : null;
     if (!take) return;
-    const on = zone.playingTake !== take;
+    const on = zone.takeAlong !== take;
     commit(selected, on ? 'Play Along On' : 'Play Along Off', () => zone.setPlayTake(on ? take.id : null));
     chordsTakeAlongChanged(zone);
     invalidate();
@@ -2997,12 +2964,12 @@ function initTrackView(
       invalidate();
     })
   );
-  // the cards' takes (loops are made in the Tracks view)
+  // the cards' › beside Loop
   zonesEl.addEventListener('click', (ev) => {
     const button = (ev.target as Element).closest('.sw-takes') as HTMLElement | null;
     const index = button ? zoneIndexOf(button) : -1;
     const zone = getZones()[index];
-    if (!button || !zone || button.matches('.recording, .none') || !takeStore.of(zone.id).length) return;
+    if (!button || !zone || button.matches('.none')) return;
     ev.stopPropagation();
     // open already: a click closes it, as the › of Seq and Arp
     if (button.classList.contains('contextMenuTrigger')) window.dispatchEvent(new CustomEvent('closeContextMenu'));
@@ -3181,7 +3148,7 @@ function initTrackView(
       if (!zone) return;
       if (kind === 'loop') {
         if (zone.loop) editing = { zoneId: zone.id, kind: 'loop' };
-        else toast('No loop in this arrangement yet: record one with Rec, or loop a take');
+        else toast('No loop in this arrangement yet: record one with Loop, or make one from a take');
       } else {
         const shown = takeStore.shownTake(zone.id);
         if (shown) editing = { zoneId: zone.id, kind: 'take', take: shown };

@@ -322,6 +322,10 @@ export class Zone {
   playTake: string | null = null;
   /** Where it plays from (run ticks): 0, or the bar line after it was switched on while running */
   takeAnchor = 0;
+  /** The take that played along until the loop took over: heard until the loop's first 1 */
+  private leavingTake: Take | null = null;
+  /** The loop switched off for a take: heard until that comes in (run ticks) */
+  private loopUntil: number | null = null;
   readonly takePlayer = new TakePlayer(this, true);
   /** Pitches the playing take sounds through the zone (their note-offs follow, also into a mute) */
   private takeSounding = new Set<number>();
@@ -484,6 +488,8 @@ export class Zone {
     this.loop = data.loop ? Take.from(data.loop) : null;
     if (this.loop) this.loop.start = 0;
     this.loopOn = data.loop_on !== false;
+    this.loopUntil = null;
+    this.leavingTake = null;
     this.loopMpe = data.loop_mpe !== false;
     this.chordsOn = data.chords_on !== false;
     this.chordSet = chordSettingsFrom(data.chord_set);
@@ -1784,13 +1790,17 @@ export class Zone {
       const layer = this.looper.dubLayer(this.loop, elapsed, bar);
       // its own switch silences it, not mute (that's for what you play), as with the sequencer
       // a chords zone's switch silences its chord loop too
-      const silent = !this.loopOn || (this.chords !== null && !this.chordsOn);
+      // (a take playing along took over: the loop goes on until that comes in)
+      if (this.loopUntil !== null && (this.loopOn || !this.playTake || pos >= this.loopUntil)) this.loopUntil = null;
+      const silent = (!this.loopOn && this.loopUntil === null) || (this.chords !== null && !this.chordsOn);
       this.loopPlayer.clockLoop(elapsed, tickIntervalMs, this.loop, layer, this.looper.anchor, silent);
     }
-    // the take playing along: quiet while the loop plays (it took over: a loop from the take)
-    const take = this.playingTake;
+    // the take playing along: quiet while the loop plays (another arrangement's; switching the loop on
+    // ends it, but it goes on until the loop comes in)
+    const loopPlays = this.loop !== null && this.loopOn && elapsed >= this.looper.anchor;
+    if (this.leavingTake && (loopPlays || !this.loop || !this.loopOn)) this.leavingTake = null;
+    const take = this.playingTake ?? this.leavingTake;
     if (take) {
-      const loopPlays = this.loop !== null && this.loopOn && elapsed >= this.looper.anchor;
       this.takePlayer.clockTake(pos, tickIntervalMs, take, this.takeAnchor, loopPlays);
     } else if (this.takePlayer.busy) {
       this.takePlayer.release(true);
@@ -2437,15 +2447,45 @@ export class Zone {
     return takeStore.of(this.id).find((t) => t.id === this.playTake) ?? null;
   }
 
-  /** The take playing along (null: none); switched on while running, it comes in from its bar 1 at the next bar line */
+  /** The take that is heard along: none while this arrangement's loop plays instead */
+  get takeAlong(): Take | null {
+    return this.loop && this.loopOn ? null : this.playingTake;
+  }
+
+  /** The loop is switched (or made): the take playing along ends, once the loop comes in */
+  private endTakeAlong(): void {
+    // (a chords zone keeps its take for when it's a normal zone again)
+    if (!this.playTake || this.chords) return;
+    this.leavingTake = timeline.running && this.loopOn ? this.playingTake : null;
+    this.playTake = null;
+  }
+
+  /** The loop was made or replaced: it plays from its first 1 (`anchor`), instead of a take */
+  playNewLoop(loop: Take): void {
+    this.loop = loop;
+    this.loopOn = true;
+    this.loopMpe = true;
+    this.loopPlayer.release(true);
+    this.endTakeAlong();
+  }
+
+  /**
+   * The take playing along (null: none), instead of the loop, which is switched off; switched on
+   * while running, it comes in from its bar 1 at the next bar line (the loop goes on until then)
+   */
   setPlayTake(id: string | null): void {
     this.takePlayer.release(true);
+    this.leavingTake = null;
     this.playTake = id;
     this.takeAnchor = 0;
     if (id && timeline.running) {
       const bar = barTicks(timeline.meter);
       const inSection = nowTick() - timeline.sectionStart;
       this.takeAnchor = timeline.sectionStart + Math.ceil(inSection / bar - 1e-6) * bar;
+    }
+    if (id && !this.chords && this.loop && this.loopOn) {
+      this.loopOn = false;
+      if (timeline.running) this.loopUntil = this.takeAnchor;
     }
   }
 
@@ -2541,10 +2581,12 @@ export class Zone {
   /**
    * The loop's switch. Off: its sounding notes ring out. On while running: it starts over
    * from its bar 1 at the coming 1 (at once when switched on a bar line, as a waiting
-   * switch lands), silent until then
+   * switch lands), silent until then. A take playing along ends either way
    */
   setLoopOn(on: boolean): void {
     this.loopOn = on;
+    this.loopUntil = null;
+    this.endTakeAlong();
     if (!on) {
       this.loopPlayer.release(true);
     } else if (timeline.running) {
@@ -2627,16 +2669,9 @@ export class Zone {
     return timeline.running ? nowTick() - timeline.sectionStart : -1;
   }
 
-  /** The loop button (chip, Mackie Rec) at `ms` (performance.now(), for the double press) */
-  loopPress(ms: number): PressResult {
-    const result = this.looper.press(this.loopNow(), barTicks(timeline.meter), this.loop, ms, (to) =>
-      this.closeLoop(to, this.loopNow())
-    );
-    if (result.kind === 'cleared') {
-      this.loop = null;
-      this.loopPlayer.release(true);
-    }
-    return result;
+  /** A press that records: Loop without a loop, Dub, Mackie Rec */
+  loopPress(): PressResult {
+    return this.looper.press(this.loopNow(), barTicks(timeline.meter), this.loop, (to) => this.closeLoop(to, this.loopNow()));
   }
 
   /** Where a recording or overdub ends on the tick at `elapsed` (null: none ends) */
@@ -2650,12 +2685,9 @@ export class Zone {
     if (this.looper.mode === 'rec') {
       const loop = this.looper.closeRecording(to, bar, now);
       if (!loop) return { kind: 'empty' };
-      this.loopPlayer.release(true);
       // (no link yet: once its run's take is there, the window takes it on if it follows it)
       loop.origin = { at: takeStore.runAt, run: this.looper.anchor + timeline.sectionStart };
-      this.loop = loop;
-      this.loopOn = true;
-      this.loopMpe = true;
+      this.playNewLoop(loop);
       this.looper.lastRun = 'rec';
       return { kind: 'recorded', loop };
     }
@@ -2681,22 +2713,11 @@ export class Zone {
     return Math.max(bar, Looper.nearestOne(this.loopNow(), bar) - this.looper.from);
   }
 
-  /** The loop chip: what it says and how it looks */
-  get loopChip(): { label: string; state: 'off' | 'wait' | 'rec' | 'closing' } {
-    const bar = barTicks(timeline.meter);
-    const lp = this.looper;
-    const now = this.loopNow();
-    const bars = (ticks: number): string => `${Math.round((ticks / bar) * 10) / 10}`;
-    const word = lp.mode === 'dub' ? 'Dub' : 'Rec';
-    if (lp.mode !== 'idle') {
-      if (lp.from > now) return { label: word, state: 'wait' };
-      if (lp.to !== null) return { label: `${word} ${bars(lp.mode === 'dub' && this.loop ? this.loop.length : lp.to - lp.from)}`, state: 'closing' };
-      // recording: the length a press now makes (it counts for the nearest 1, at least a bar)
-      const length = lp.mode === 'dub' && this.loop ? this.loop.length : this.loopPressLength();
-      return { label: `${word} ${bars(length)}`, state: 'rec' };
-    }
-    // the recorder says what a press does: record a loop, or overdub the one there is
-    return { label: this.loop ? 'Dub' : 'Rec', state: 'off' };
+  /** The looper's state for its buttons: waiting for its 1, recording, waiting for its end */
+  get loopState(): 'off' | 'wait' | 'rec' | 'closing' {
+    if (this.looper.mode === 'idle') return 'off';
+    if (this.looper.from > this.loopNow()) return 'wait';
+    return this.looper.to !== null ? 'closing' : 'rec';
   }
 
   /** A key played into the zone, in its range: into inputHistory with the octave shift */
