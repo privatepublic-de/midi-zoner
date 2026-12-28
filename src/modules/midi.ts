@@ -120,6 +120,8 @@ class MIDI {
   zoneInputPorts: Set<string> = new Set();
   /** An MPE zone on the global input: selected ports pass all channels, app.ts filters per zone */
   zoneAllChannels = false;
+  /** Whether a drum kit's Learn waits for a note: note-ons then pass on every channel of the selected inputs */
+  learningNote: () => boolean = () => false;
   deviceIdMackieControl: string | null = null;
   deviceIdMackieOutput: string | null = null;
   outputPortsRegistered: PortDescriptor[] = [];
@@ -490,7 +492,13 @@ class MIDI {
     } else if (
       portDef &&
       portDef.isSelected &&
-      (portDef.allChannels || portDef.ch === channel)
+      (portDef.allChannels ||
+        portDef.ch === channel ||
+        // only the note-on it takes: nothing else of another channel reaches the zones
+        ((data[0] & 0xf0) === MIDI.MESSAGE.NOTE_ON &&
+          data[2] > 0 &&
+          portId !== this.deviceIdMackieControl &&
+          this.learningNote()))
     ) {
       this.eventHandler(event);
     } else if (this.deviceIdMackieControl === portId) {

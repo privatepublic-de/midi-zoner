@@ -82,6 +82,7 @@ function syncZoneInputPorts(midi: MIDIInstance): void {
   const claims = zoneInputClaims(zones.list);
   midi.zoneInputPorts = claims.ports;
   midi.zoneAllChannels = claims.allChannels;
+  midi.learningNote = () => zones.list.some((z) => z.midiLearnDrumSound !== null);
   midi.selectDevices(midi.deviceIdInClock);
   zones.selectedInputPorts = midi.selectedInputPorts;
 }
