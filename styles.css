@@ -8572,6 +8572,12 @@ body:not(.track-view):not(.minimized) #zones > .zone {
   &.fold-arp > .arp-settings-block .arp-pattern-row > .action:nth-child(3) {
     justify-self: end;
   }
+  /* the pattern's column takes at most the room left in the row, so a long pattern's cells get
+     narrower (as in the dock) instead of running out of the card */
+  &.fold-arp:not(.chords-zone) > .arp-settings-block .arp-pattern-row {
+    grid-template-columns: 72px 100px 52px minmax(0, max-content) max-content;
+    > .pattern { max-width: 100%; }
+  }
   /* Ratchet after the Chance value: a little air, its slider a little shorter so 2× still fits */
   > .arp-settings-block .label:is(.ratchet-holder, .strum-taper-holder) { margin-left: 8px; }
   > .arp-settings-block .percent-holder:is(.ratchet-holder, .strum-taper-holder) { width: 86px; }
