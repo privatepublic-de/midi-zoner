@@ -1065,7 +1065,7 @@ const MORE: Record<ChordPart, SliderSpec[]> = {
     { k: 'changes', label: 'Chord changes', left: 'Slow', right: 'Fast', title: 'How often the chord changes; towards Slow, live chords also let passing and off-key notes go by' },
     { k: 'unfold', label: 'Build-up', left: 'Together', right: 'Rolled', title: 'Chords rolled, the 7th and 9th coming in later' },
     { k: 'spread', label: 'Spread', left: 'Close', right: 'Wide', title: 'How far apart the chord’s notes are: Close keeps them near each other (as before Spread), towards the middle open voicings, Wide a low note and its fifth or seventh with the rest an octave or more over them, as with two hands; the top stays under the line (double-click: Close)' },
-    { k: 'register', label: 'Register', left: 'Lower', right: 'Higher', min: -12, max: 12, step: 1, title: 'Where the chords sit: semitones down or up (double-click: back to 0)' },
+    { k: 'register', label: 'Register', left: 'Lower', right: 'Higher', min: -12, max: 12, step: 1, title: 'How low or high the chords are voiced (double-click: back to the middle)' },
     { k: 'tensions', label: '7th & 9th', left: 'Softer', right: 'Louder', title: 'The 7th, 9th and b5 softer or louder than the triad' },
     { k: 'vary', label: 'Human', left: 'Exact', right: 'Loose', title: 'Velocities vary a little, as a player\'s would' }
   ],
