@@ -1,5 +1,6 @@
 import { PPQ } from './zone/seq-layer';
 import * as internalClock from './internal-clock';
+import { ClockSmoother } from './clock-smoother';
 import { escapeHTML } from './domutils';
 
 /**
@@ -78,6 +79,12 @@ interface ListResult {
  */
 class MIDI {
   static INTERNAL_PORT_ID = '*';
+  /** A tick this soon after our Start was on its way before the device got it (a Digitakt answers in 1 ms) */
+  private static START_GUARD_MS = 2;
+  /** No tick for this long after our Start: the external clock isn't coming */
+  private static NO_CLOCK_MS = 2000;
+  /** A Stop this soon after ours is the device's answer to it */
+  private static STOP_ANSWER_MS = 300;
   // With the octave appended: C-1 (note 0) … G9 (127), middle C (60) = C4
   static NOTENAMES = ['C', 'C#', 'D', 'D#', 'E', 'F', 'F#', 'G', 'G#', 'A', 'A#', 'B'] as const;
   static MESSAGE = {
@@ -120,12 +127,18 @@ class MIDI {
   zoneInputPorts: Set<string> = new Set();
   /** An MPE zone on the global input: selected ports pass all channels, app.ts filters per zone */
   zoneAllChannels = false;
+  /** Whether a drum kit's Learn waits for a note: note-ons then pass on every channel of the selected inputs */
+  learningNote: () => boolean = () => false;
   deviceIdMackieControl: string | null = null;
   deviceIdMackieOutput: string | null = null;
   outputPortsRegistered: PortDescriptor[] = [];
   /** Ports hidden from all selectors (id -> name); per machine, not part of scenes */
   hiddenPorts: Record<string, string> = JSON.parse(
     localStorage.getItem('hiddenPorts') || '{}'
+  );
+  /** Clock devices our Start and Stop go to or not (port name -> on), see startsClockSource */
+  private clockTransport: Record<string, boolean> = JSON.parse(
+    localStorage.getItem('clockTransport') || '{}'
   );
   songposition = 0;
   isClockRunning = false;
@@ -137,10 +150,20 @@ class MIDI {
   private _warnedMissingPorts = new Set<string>();
   private _clockLostTimeout: ReturnType<typeof setTimeout> | null = null;
   private _clockPauseTimeout: ReturnType<typeof setTimeout> | null = null;
-  private _bpmTimestamps: number[] = [];
   private _bpmTicksSinceUpdate = 0;
+  /** The external clock's ticks, evened out */
+  private smoother = new ClockSmoother((atMs) => {
+    if (this.smoother.interval !== null) this.currentTickIntervalMs = this.smoother.interval;
+    this.clockMessage(tickMSG, undefined, atMs);
+  });
   private _recentTickTimestamps: number[] = [];
   private _countIn: { left: number } | null = null;
+  /** Start was sent to the external clock's device (at `at`, ms): waiting for its Start or its next tick */
+  private _startSent: { at: number; timer: ReturnType<typeof setTimeout> } | null = null;
+  /** When Stop was last sent to the external clock's device (its own Stop in answer is not another one) */
+  private _stopSentAt = -Infinity;
+  /** The external clock's device sent neither Start nor a tick after our Start */
+  noClockHandler: (() => void) | null = null;
 
   constructor({
     portsChangedHandler,
@@ -359,126 +382,11 @@ class MIDI {
         midiMessage === MIDI.MESSAGE.CONTINUE ||
         midiMessage === MIDI.MESSAGE.STOP)
     ) {
-      // Computed once and shared by the rolling-average update and the clockHandler call
-      let tickTimestamp = 0;
-      // When this tick is due for what it plays: internal ticks are handled LOOKAHEAD_MS
-      // ahead of their timestamp (the clock output's), external ones as they arrive
-      let atMs = 0;
-
-      if (midiMessage === MIDI.MESSAGE.CLOCK) {
-        this.hasClock = true;
-        clearTimeout(this._clockLostTimeout!);
-        this._clockLostTimeout = setTimeout(() => {
-          this.hasClock = false;
-          if (this.bpmDetectedHandler) this.bpmDetectedHandler(null);
-        }, 500);
-
-        // Tick timestamp in performance.now() domain for the rolling-average tick interval
-        tickTimestamp = event.timestamp ?? event.timeStamp ?? performance.now();
-        this._recentTickTimestamps.push(tickTimestamp);
-        if (this._recentTickTimestamps.length > 4) this._recentTickTimestamps.shift();
-        if (this._recentTickTimestamps.length >= 2) {
-          const n = this._recentTickTimestamps.length - 1;
-          this.currentTickIntervalMs =
-            (this._recentTickTimestamps[n] - this._recentTickTimestamps[0]) / n;
-        }
-        atMs =
-          portId === MIDI.INTERNAL_PORT_ID
-            ? tickTimestamp - internalClock.LOOKAHEAD_MS
-            : tickTimestamp;
-        if (this._countIn && this._countIn.left === 0) {
-          // the count-in is over: this tick is bar 1
-          this._countIn = null;
-          this.startInternal();
-        }
-
-        if (
-          this.deviceIdInClock !== MIDI.INTERNAL_PORT_ID &&
-          this.bpmDetectedHandler
-        ) {
-          this._bpmTimestamps.push(event.timeStamp ?? performance.now());
-          if (this._bpmTimestamps.length > 97) {
-            this._bpmTimestamps.shift();
-          }
-          this._bpmTicksSinceUpdate++;
-          if (
-            this._bpmTicksSinceUpdate >= PPQ &&
-            this._bpmTimestamps.length >= 2
-          ) {
-            this._bpmTicksSinceUpdate = 0;
-            const n = this._bpmTimestamps.length - 1;
-            const avgMs = (this._bpmTimestamps[n] - this._bpmTimestamps[0]) / n;
-            this.detectedBpm = 60000 / (avgMs * PPQ);
-            this.bpmDetectedHandler(this.detectedBpm);
-          }
-        }
-      }
-      if (midiMessage !== MIDI.MESSAGE.CLOCK) {
-        // A transport change usually follows or precedes a pause in the ticks; without
-        // this the first interval after Start would average across the whole pause.
-        // currentTickIntervalMs keeps its last value until two new ticks arrived.
-        this._recentTickTimestamps = [];
-        this._bpmTimestamps = [];
-        this._bpmTicksSinceUpdate = 0;
-      }
-      if (midiMessage !== MIDI.MESSAGE.CLOCK) this.clearClockPauseWatchdog();
-      if (
-        midiMessage === MIDI.MESSAGE.START ||
-        midiMessage === MIDI.MESSAGE.CONTINUE
-      ) {
-        if (midiMessage === MIDI.MESSAGE.START) {
-          // Start while running (e.g. ticks halted without Stop, then Start): restart
-          if (this.isClockRunning && this.transportHandler) {
-            this.transportHandler(false);
-          }
-          this.songposition = 0;
-        }
-        // start
-        this.isClockRunning = true;
-        if (this.transportHandler) {
-          this.transportHandler(true);
-        }
-      } else if (midiMessage === MIDI.MESSAGE.STOP) {
-        this.isClockRunning = false;
-        this.songposition = 0;
-        if (this.transportHandler) {
-          this.transportHandler(false);
-        }
-      }
-
-      // Use timestamp from internal clock for precise scheduling
-      const timestamp = event.timestamp;
-      for (const [portid, enabled] of Object.entries(this.clockOutputPorts)) {
-        if (!enabled) continue;
-        if (this.suppressTransportPorts[portid]) {
-          // Free-running: always forward clock ticks, suppress transport messages
-          if (midiMessage === MIDI.MESSAGE.CLOCK) {
-            this.send(data, portid, timestamp);
-          }
-        } else {
-          const propagate =
-            midiMessage === MIDI.MESSAGE.STOP ||
-            !this.sendClockIfPlaying ||
-            (this.sendClockIfPlaying && this.isClockRunning);
-          if (propagate) {
-            this.send(data, portid, timestamp);
-          }
-        }
-      }
-
-      if (this._countIn && midiMessage === MIDI.MESSAGE.CLOCK) {
-        if (this.countInHandler) this.countInHandler(-this._countIn.left, this.currentTickIntervalMs, atMs);
-        this._countIn.left--;
-      }
-
-      if (
-        this.isClockRunning &&
-        this.clockHandler &&
-        midiMessage === MIDI.MESSAGE.CLOCK
-      ) {
-        this.clockHandler(this.songposition, this.currentTickIntervalMs, atMs);
-        this.songposition++;
-        if (portId !== MIDI.INTERNAL_PORT_ID) this.armClockPauseWatchdog();
+      if (portId === MIDI.INTERNAL_PORT_ID) this.clockMessage(data, event.timestamp);
+      else if (midiMessage === MIDI.MESSAGE.CLOCK) this.externalTick(event.timeStamp ?? performance.now());
+      else {
+        this.smoother.restart();
+        this.clockMessage(data);
       }
     }
 
@@ -490,11 +398,147 @@ class MIDI {
     } else if (
       portDef &&
       portDef.isSelected &&
-      (portDef.allChannels || portDef.ch === channel)
+      (portDef.allChannels ||
+        portDef.ch === channel ||
+        // only the note-on it takes: nothing else of another channel reaches the zones
+        ((data[0] & 0xf0) === MIDI.MESSAGE.NOTE_ON &&
+          data[2] > 0 &&
+          portId !== this.deviceIdMackieControl &&
+          this.learningNote()))
     ) {
       this.eventHandler(event);
     } else if (this.deviceIdMackieControl === portId) {
       this.eventHandler(event);
+    }
+  }
+
+  /** A tick of the external clock arrived: it plays on an even beat (clock-smoother.ts) */
+  private externalTick(ts: number): void {
+    this.hasClock = true;
+    clearTimeout(this._clockLostTimeout!);
+    this._clockLostTimeout = setTimeout(() => {
+      this.hasClock = false;
+      if (this.bpmDetectedHandler) this.bpmDetectedHandler(null);
+    }, 500);
+    // the device doesn't answer with a Start of its own: its first tick after ours is bar 1
+    if (this._startSent && ts - this._startSent.at >= MIDI.START_GUARD_MS) {
+      this.cancelStartSent();
+      this.smoother.restart();
+      this.songposition = 0;
+      this.isClockRunning = true;
+      this.sendToAllClockReceiverPorts(startMSG);
+      if (this.transportHandler) this.transportHandler(true);
+    }
+    this.smoother.arrive(ts);
+    if (this.isClockRunning) this.armClockPauseWatchdog();
+    const shown = this.smoother.shownInterval;
+    if (++this._bpmTicksSinceUpdate >= PPQ && shown !== null) {
+      this._bpmTicksSinceUpdate = 0;
+      this.detectedBpm = 60000 / (shown * PPQ);
+      if (this.bpmDetectedHandler) this.bpmDetectedHandler(this.detectedBpm);
+    }
+  }
+
+  /**
+   * A tick, Start, Continue or Stop of the chosen clock. `atMs`: when a tick is due for what
+   * it plays: internal ticks are handled LOOKAHEAD_MS ahead of their timestamp (the clock
+   * output's), external ones when they are due. `timestamp`: the internal clock's, for sending on time.
+   */
+  private clockMessage(data: Uint8Array, timestamp?: number, atMs = (timestamp ?? performance.now()) - internalClock.LOOKAHEAD_MS): void {
+    const midiMessage = data[0];
+    const internal = this.deviceIdInClock === MIDI.INTERNAL_PORT_ID;
+
+    if (midiMessage === MIDI.MESSAGE.CLOCK) {
+      if (internal) {
+        // Tick timestamp in performance.now() domain for the rolling-average tick interval
+        this._recentTickTimestamps.push(timestamp ?? performance.now());
+        if (this._recentTickTimestamps.length > 4) this._recentTickTimestamps.shift();
+        if (this._recentTickTimestamps.length >= 2) {
+          const n = this._recentTickTimestamps.length - 1;
+          this.currentTickIntervalMs =
+            (this._recentTickTimestamps[n] - this._recentTickTimestamps[0]) / n;
+        }
+      }
+      if (this._countIn && this._countIn.left === 0) {
+        // the count-in is over: this tick is bar 1
+        this._countIn = null;
+        this.startInternal();
+      }
+    }
+    if (midiMessage !== MIDI.MESSAGE.CLOCK) {
+      // A transport change usually follows or precedes a pause in the ticks; without
+      // this the first interval after Start would average across the whole pause.
+      // currentTickIntervalMs keeps its last value until two new ticks arrived.
+      this._recentTickTimestamps = [];
+    }
+    if (midiMessage !== MIDI.MESSAGE.CLOCK) this.clearClockPauseWatchdog();
+    // The device's answer to our own Stop, or the Stop some send before their Start
+    // (Elektron): nothing is running, and the clock outputs got theirs from us
+    const isAnswer =
+      midiMessage === MIDI.MESSAGE.STOP &&
+      !this.isClockRunning &&
+      (this._startSent !== null || performance.now() - this._stopSentAt < MIDI.STOP_ANSWER_MS);
+    // Some send every Start twice (Bento): no tick has played since the first, nothing to restart
+    const isRepeat =
+      midiMessage === MIDI.MESSAGE.START && !internal && this.isClockRunning && this.songposition === 0;
+    if (
+      (midiMessage === MIDI.MESSAGE.START && !isRepeat) ||
+      midiMessage === MIDI.MESSAGE.CONTINUE
+    ) {
+      this.cancelStartSent();
+      if (midiMessage === MIDI.MESSAGE.START) {
+        // Start while running (e.g. ticks halted without Stop, then Start): restart
+        if (this.isClockRunning && this.transportHandler) {
+          this.transportHandler(false);
+        }
+        this.songposition = 0;
+      }
+      // start
+      this.isClockRunning = true;
+      if (this.transportHandler) {
+        this.transportHandler(true);
+      }
+    } else if (midiMessage === MIDI.MESSAGE.STOP && !isAnswer) {
+      this.isClockRunning = false;
+      this.songposition = 0;
+      if (this.transportHandler) {
+        this.transportHandler(false);
+      }
+    }
+
+    // Nothing goes back to the device it came from: a Start would start it over, and some
+    // follow the clock they get while sending their own (Bento): the tempo chases itself
+    const ownOutput = this.clockSourceOutput();
+    for (const [portid, enabled] of Object.entries(this.clockOutputPorts)) {
+      if (!enabled || isAnswer || isRepeat || portid === ownOutput) continue;
+      if (this.suppressTransportPorts[portid]) {
+        // Free-running: always forward clock ticks, suppress transport messages
+        if (midiMessage === MIDI.MESSAGE.CLOCK) {
+          this.send(data, portid, timestamp);
+        }
+      } else {
+        const propagate =
+          midiMessage === MIDI.MESSAGE.STOP ||
+          !this.sendClockIfPlaying ||
+          (this.sendClockIfPlaying && this.isClockRunning);
+        if (propagate) {
+          this.send(data, portid, timestamp);
+        }
+      }
+    }
+
+    if (this._countIn && midiMessage === MIDI.MESSAGE.CLOCK) {
+      if (this.countInHandler) this.countInHandler(-this._countIn.left, this.currentTickIntervalMs, atMs);
+      this._countIn.left--;
+    }
+
+    if (
+      this.isClockRunning &&
+      this.clockHandler &&
+      midiMessage === MIDI.MESSAGE.CLOCK
+    ) {
+      this.clockHandler(this.songposition, this.currentTickIntervalMs, atMs);
+      this.songposition++;
     }
   }
 
@@ -508,8 +552,6 @@ class MIDI {
     const timeoutMs = Math.max(4 * this.currentTickIntervalMs, 100);
     this._clockPauseTimeout = setTimeout(() => {
       this._clockPauseTimeout = null;
-      // Fresh interval history once ticks resume, as after Start
-      this._recentTickTimestamps = [];
       if (this.isClockRunning && this.clockPausedHandler) this.clockPausedHandler();
     }, timeoutMs);
   }
@@ -525,7 +567,8 @@ class MIDI {
     this.clearClockPauseWatchdog();
     if (deviceIdInClock !== MIDI.INTERNAL_PORT_ID) this.cancelCountIn();
     if (deviceIdInClock !== this.deviceIdInClock) {
-      this._bpmTimestamps = [];
+      this.cancelStartSent();
+      this.smoother.reset();
       this._bpmTicksSinceUpdate = 0;
       this._recentTickTimestamps = [];
       this.detectedBpm = null;
@@ -640,9 +683,11 @@ class MIDI {
       msg[0] === MIDI.MESSAGE.STOP ||
       msg[0] === MIDI.MESSAGE.CONTINUE ||
       msg[0] === MIDI.MESSAGE.SONG_POS;
+    // the external clock's own device gets Start and Stop from startClock() / stopClock()
+    const ownOutput = isTransport ? this.clockSourceOutput() : null;
     for (const [portid, enabled] of Object.entries(this.clockOutputPorts)) {
       if (!enabled) continue;
-      if (isTransport && this.suppressTransportPorts[portid]) continue;
+      if (isTransport && (this.suppressTransportPorts[portid] || portid === ownOutput)) continue;
       const deviceOut = this.knownPorts[portid] as MIDIOutput | undefined;
       if (deviceOut) {
         deviceOut.send(msg);
@@ -693,8 +738,22 @@ class MIDI {
    * if MIDI controller's sendInternalClock is set to true.
    * With `countInTicks` (internal clock, stopped) the clock first counts in: the ticks go
    * on as while stopped, reported to countInHandler, and Start follows after them.
+   * With an external clock Start goes to its device, which leads: playing begins with the
+   * Start it answers with or, as not every device sends one, with its next tick.
    */
   startClock(countInTicks = 0): void {
+    if (this.isExternalClock) {
+      this.cancelStartSent();
+      this._startSent = {
+        at: performance.now(),
+        timer: setTimeout(() => {
+          this._startSent = null;
+          if (this.noClockHandler) this.noClockHandler();
+        }, MIDI.NO_CLOCK_MS)
+      };
+      this.sendToClockSource(startMSG);
+      return;
+    }
     if (this.deviceIdInClock == MIDI.INTERNAL_PORT_ID && countInTicks > 0) {
       if (!this.isClockRunning && !this._countIn) this._countIn = { left: countInTicks };
       return;
@@ -714,6 +773,62 @@ class MIDI {
     }
   }
 
+  get isExternalClock(): boolean {
+    return !!this.deviceIdInClock && this.deviceIdInClock !== MIDI.INTERNAL_PORT_ID;
+  }
+
+  /** Start was pressed, the external clock hasn't begun yet */
+  get isStartSent(): boolean {
+    return this._startSent !== null;
+  }
+
+  private cancelStartSent(): void {
+    if (!this._startSent) return;
+    clearTimeout(this._startSent.timer);
+    this._startSent = null;
+  }
+
+  /**
+   * The output that goes to the external clock's device: the one named like its input.
+   * null: none, or several alike.
+   */
+  clockSourceOutput(): string | null {
+    if (!this.isExternalClock) return null;
+    // Windows names the two sides of a port MIDIIN2 (…) and MIDIOUT2 (…)
+    const nameOf = (port: MIDIPort | undefined): string => (port?.name ?? '').replace(/^MIDI(IN|OUT)/, 'MIDI');
+    const name = nameOf(this.knownPorts[this.deviceIdInClock!]);
+    if (!name || !this.midiAccess) return null;
+    const outputs = Array.from(this.midiAccess.outputs.values()).filter(
+      (o) => o.state !== 'disconnected' && nameOf(o) === name
+    );
+    return outputs.length === 1 ? outputs[0].id : null;
+  }
+
+  /**
+   * Whether our Start and Stop go to the external clock's device (Setup → Start / Stop), per
+   * device name and machine. Off for a Bento unless switched on: started over MIDI it waits for
+   * the sender's clock and after 5 s goes back to its own with a jump.
+   */
+  get startsClockSource(): boolean {
+    const name = this.knownPorts[this.deviceIdInClock ?? '']?.name ?? '';
+    return this.clockTransport[name] ?? !/^bento\b/i.test(name);
+  }
+
+  set startsClockSource(on: boolean) {
+    const name = this.knownPorts[this.deviceIdInClock ?? '']?.name;
+    if (!name) return;
+    this.clockTransport[name] = on;
+    localStorage.setItem('clockTransport', JSON.stringify(this.clockTransport));
+  }
+
+  private sendToClockSource(msg: Uint8Array): void {
+    if (!this.startsClockSource) return;
+    const id = this.clockSourceOutput();
+    // the lock in the clock outputs: no Start/Stop for this port
+    if (id && this.clockOutputPorts[id] && this.suppressTransportPorts[id]) return;
+    if (id) (this.knownPorts[id] as MIDIOutput | undefined)?.send(msg);
+  }
+
   get isCountingIn(): boolean {
     return this._countIn !== null;
   }
@@ -728,8 +843,24 @@ class MIDI {
    * Stops internal MIDI clock and send MIDI stop message
    * if MIDI controller's sendInternalClock is set to true.
    * During a count-in only cancels it: nothing has started.
+   * With an external clock Stop goes to its device and we stop at once: not every device
+   * answers. It goes out while we're stopped too, the device may be playing.
    */
   stopClock(): void {
+    if (this.isExternalClock) {
+      const wasRunning = this.isClockRunning;
+      this.cancelStartSent();
+      this._stopSentAt = performance.now();
+      this.sendToClockSource(stopMSG);
+      if (!wasRunning) return;
+      this.clearClockPauseWatchdog();
+      this.isClockRunning = false;
+      this.songposition = 0;
+      this.smoother.restart();
+      this.sendToAllClockReceiverPorts(stopMSG);
+      if (this.transportHandler) this.transportHandler(false);
+      return;
+    }
     if (this._countIn) {
       this.cancelCountIn();
       return;
@@ -764,6 +895,7 @@ class MIDI {
   }
 }
 
+const tickMSG = Uint8Array.from([MIDI.MESSAGE.CLOCK]);
 const startMSG = Uint8Array.from([MIDI.MESSAGE.START]);
 const stopMSG = Uint8Array.from([MIDI.MESSAGE.STOP]);
 const songPosStart = Uint8Array.from([MIDI.MESSAGE.SONG_POS, 0, 0]);

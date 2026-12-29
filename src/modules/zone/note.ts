@@ -45,12 +45,19 @@ export class Note {
     }
   }
 
+  /** A drum lane's note among a zone's ringing notes (the others are there by pitch) */
+  static laneRingKey(channel: number, pitch: number): number {
+    return (channel + 1) * 128 + pitch;
+  }
+
   number = 0;
   velo = 0;
   channel = 0;
   isBlackKey = false;
   portId = MIDI.INTERNAL_PORT_ID;
   fromInput = true;
+  /** A drum lane's hit: the lane (playback only, so lanes on one pitch stay apart) */
+  lane?: number;
 
   constructor(number: number, velo: number, channel?: number, portId?: string) {
     this.number = number;

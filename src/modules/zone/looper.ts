@@ -23,8 +23,7 @@ import {
  * - No loop: the press starts recording, the next press closes it at its nearest 1 (at
  *   least a bar), the loop plays from there on. A loop: the press starts an overdub,
  *   the next one ends it (merged into the loop then; until then its notes play as a layer).
- * - A press while waiting for the 1 cancels. Two presses in quick succession on a playing
- *   loop clear it.
+ * - A press while waiting for the 1 cancels.
  * - Pick-ups: the phrase leading into a recording's first 1 (in the bar before it, after
  *   a rest of a beat or more) goes at the loop's end, unless it has it there already, so
  *   it sounds before every repeat.
@@ -41,7 +40,6 @@ export const EARLY = PPQ / 8;
 const SAME = PPQ / 6;
 // a pick-up played again at the loop's end, a little off: under a 16th
 const MIRROR = PPQ / 4 - 1;
-export const DOUBLE_PRESS_MS = 400;
 export const MAX_LOOP_BARS = 64;
 // a loop keeps what lies this many bars either side of it, so its edges can be dragged out
 export const SPARE_BARS = 16;
@@ -59,7 +57,6 @@ export type PressResult =
   | { kind: 'none' | 'armed' | 'started' | 'cancelled' | 'closing' }
   | { kind: 'recorded'; loop: Take }
   | { kind: 'dubbed'; added: number }
-  | { kind: 'cleared' }
   | { kind: 'empty' };
 
 const posMod = (a: number, m: number): number => ((a % m) + m) % m;
@@ -214,8 +211,6 @@ export class Looper {
   // counts changes to `played`, so the overdub layer is rebuilt only when it changed
   private version = 0;
   private layerCache: { key: string; notes: TakeNoteJSON[] } | null = null;
-  private lastPressMs = -Infinity;
-  private lastPressDubbed = false;
 
   /** Ticks since the section began → bar line nearest to it */
   static nearestOne(now: number, bar: number): number {
@@ -294,23 +289,12 @@ export class Looper {
    * A press at `now` (ticks since the section began; 0 while stopped: it then waits for
    * bar 1). `close` finishes a recording or overdub at its end (it changes the loop).
    */
-  press(now: number, bar: number, loop: Take | null, ms: number, close: (to: number) => PressResult): PressResult {
-    const quick = ms - this.lastPressMs < DOUBLE_PRESS_MS;
-    const afterDubPress = quick && this.lastPressDubbed;
-    this.lastPressMs = ms;
-    this.lastPressDubbed = false;
-    // a second quick press on a playing loop: the first one started an overdub, this clears
-    if (afterDubPress && loop) {
-      this.mode = 'idle';
-      this.to = null;
-      return { kind: 'cleared' };
-    }
+  press(now: number, bar: number, loop: Take | null, close: (to: number) => PressResult): PressResult {
     const one = Looper.nearestOne(now, bar);
     if (this.mode === 'idle') {
       this.mode = loop ? 'dub' : 'rec';
       this.from = one;
       this.to = null;
-      this.lastPressDubbed = !!loop;
       return { kind: one > now ? 'armed' : 'started' };
     }
     // still waiting for its 1: never mind

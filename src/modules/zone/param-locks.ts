@@ -94,10 +94,17 @@ export function parseLocks(raw: unknown): ParamLock[] {
   return [...byAddress].slice(-MAX_LOCKS_PER_STEP).map(([a, v]) => ({ a, v }));
 }
 
+/** A locked parameter and the MIDI channel it goes out on */
+export interface LockTarget {
+  channel: number;
+  address: string;
+}
+
 /** What ParamLocks needs from its zone */
 export interface LockHost {
+  readonly channel: number;
   readonly cc_controllers: CCController[];
-  sendTransmitted(c: CCController, value: number): void;
+  sendTransmitted(c: CCController, value: number, channel: number): void;
   /** Lock values were sent or reverted: the knobs following them redraw */
   lockValuesChanged(): void;
 }
@@ -109,20 +116,30 @@ interface Glide {
   endPos: number;
 }
 
+const keyOf = (channel: number, address: string): string => `${channel}|${address}`;
+const targetOf = (key: string): LockTarget => {
+  const at = key.indexOf('|');
+  return { channel: Number(key.slice(0, at)), address: key.slice(at + 1) };
+};
+
 /**
  * Plays a zone's parameter locks (Elektron style): a played step sends its locks; a
  * lock holds until the next played step of the same lane that doesn't lock that
- * address, which sends the controller's own value again. Per address the highest
- * lane holding a lock wins (drum lanes; the melodic sequence is lane -1). Locks on a
- * step with `slide` glide there over the step's length. Owned by the zone, so it
- * survives arrangement switches (they replace the sequence).
+ * address, which sends the controller's own value again. Drum lanes with a channel of
+ * their own lock on that channel, so each has its own state per parameter (all state is
+ * kept by channel and address, `keyOf()`); on one channel the highest lane holding a
+ * lock wins (the melodic sequence is lane -1). Locks on a step with `slide` glide there
+ * over the step's length. Owned by the zone, so it survives arrangement switches (they
+ * replace the sequence).
  */
 export class ParamLocks {
-  /** Last value transmitted per address, by locks and by the zone's own controllers */
+  /** Last value transmitted per key, by locks and by the zone's own controllers */
   private sent = new Map<string, number>();
-  /** Addresses whose last transmission was a lock (or an audition) rather than the controller's own value */
+  /** Address -> key it was sent on last, for the knobs following what plays */
+  private latest = new Map<string, string>();
+  /** Keys whose last transmission was a lock (or an audition) rather than the controller's own value */
   private dirty = new Set<string>();
-  /** Address -> lane -> locked value */
+  /** Key -> lane -> locked value */
   private held = new Map<string, Map<number, number>>();
   private glides = new Map<string, Glide>();
   private pendingRelease: ReturnType<typeof setTimeout> | null = null;
@@ -134,63 +151,73 @@ export class ParamLocks {
     return this.host.cc_controllers.find((c) => controllerAddress(c) === address);
   }
 
-  noteTransmitted(address: string, value: number): void {
-    this.sent.set(address, value);
-    this.dirty.delete(address);
+  noteTransmitted(channel: number, address: string, value: number): void {
+    const key = keyOf(channel, address);
+    this.sent.set(key, value);
+    this.latest.set(address, key);
+    this.dirty.delete(key);
   }
 
-  /** The value a lock (or a slide, or an audition) left on an address, if it was sent last */
+  /**
+   * The value a lock (or a slide, or an audition) left on an address, if it was sent
+   * last. Lanes on several channels: the one that sent last
+   */
   liveValue(address: string): number | undefined {
-    return this.dirty.has(address) ? this.sent.get(address) : undefined;
+    const key = this.latest.get(address);
+    return key !== undefined && this.dirty.has(key) ? this.sent.get(key) : undefined;
   }
 
-  /** Lets the user hear a lock while editing it */
-  audition(c: CCController, value: number): void {
-    this.sendLock(c, value);
+  /** Lets the user hear a lock while editing it, on each channel its steps play on */
+  audition(c: CCController, value: number, channels: Iterable<number>): void {
+    for (const channel of channels) this.sendLock(c, value, channel);
   }
 
-  private sendLock(c: CCController, value: number): void {
-    this.host.sendTransmitted(c, value);
+  private sendLock(c: CCController, value: number, channel: number): void {
+    this.host.sendTransmitted(c, value, channel);
     const address = controllerAddress(c);
-    if (address) this.dirty.add(address);
+    if (address) this.dirty.add(keyOf(channel, address));
     this.host.lockValuesChanged();
   }
 
-  /** A step played (its condition and chance passed): send its locks, revert the lane's others */
-  stepPlayed(lane: number, locks: ParamLock[], slide: boolean, pos: number, durationTicks: number): void {
+  /** A step played on `channel` (its condition and chance passed): send its locks, revert the lane's others */
+  stepPlayed(lane: number, channel: number, locks: ParamLock[], slide: boolean, pos: number, durationTicks: number): void {
     const touched = new Set<string>();
-    this.held.forEach((lanes, address) => {
-      if (lanes.has(lane) && !locks.some((l) => l.a === address)) {
+    const locked = new Set(locks.map((l) => keyOf(channel, l.a)));
+    // also what it holds on the channel it had before its channel was changed
+    this.held.forEach((lanes, key) => {
+      if (lanes.has(lane) && !locked.has(key)) {
         lanes.delete(lane);
-        touched.add(address);
+        touched.add(key);
       }
     });
     for (const lock of locks) {
       if (!this.controllerFor(lock.a)) continue; // no controller on it (any more): dormant
-      let lanes = this.held.get(lock.a);
-      if (!lanes) this.held.set(lock.a, (lanes = new Map()));
+      const key = keyOf(channel, lock.a);
+      let lanes = this.held.get(key);
+      if (!lanes) this.held.set(key, (lanes = new Map()));
       lanes.set(lane, lock.v);
-      touched.add(lock.a);
+      touched.add(key);
     }
-    touched.forEach((address) => {
-      const c = this.controllerFor(address);
+    touched.forEach((key) => {
+      const to = targetOf(key);
+      const c = this.controllerFor(to.address);
       if (!c) return;
-      const target = this.effectiveValue(address, c);
-      if (slide && durationTicks > 0 && canSlide(c) && locks.some((l) => l.a === address)) {
-        this.glides.set(address, {
-          from: this.sent.get(address) ?? transmittedValue(c),
+      const target = this.effectiveValue(key, c);
+      if (slide && durationTicks > 0 && canSlide(c) && locked.has(key)) {
+        this.glides.set(key, {
+          from: this.sent.get(key) ?? transmittedValue(c),
           to: target,
           startPos: pos,
           endPos: pos + durationTicks
         });
         return;
       }
-      this.glides.delete(address);
-      if (this.sent.get(address) === target) return;
-      if (this.held.has(address)) {
-        this.sendLock(c, target);
+      this.glides.delete(key);
+      if (this.sent.get(key) === target) return;
+      if (this.held.has(key)) {
+        this.sendLock(c, target, to.channel);
       } else {
-        this.host.sendTransmitted(c, target); // reverted: the controller's own value
+        this.host.sendTransmitted(c, target, to.channel); // reverted: the controller's own value
         this.host.lockValuesChanged();
       }
     });
@@ -198,44 +225,45 @@ export class ParamLocks {
 
   /** Clock tick: advance glides, sending only values that change */
   tick(pos: number): void {
-    this.glides.forEach((g, address) => {
-      const c = this.controllerFor(address);
+    this.glides.forEach((g, key) => {
+      const to = targetOf(key);
+      const c = this.controllerFor(to.address);
       const t = Math.max(0, Math.min(1, (pos - g.startPos) / (g.endPos - g.startPos)));
-      if (!c || t >= 1) this.glides.delete(address);
+      if (!c || t >= 1) this.glides.delete(key);
       if (!c) return;
       const value = Math.round(g.from + (g.to - g.from) * t);
-      if (this.sent.get(address) !== value) this.sendLock(c, value);
+      if (this.sent.get(key) !== value) this.sendLock(c, value, to.channel);
     });
   }
 
-  /** Transport start: every locked address starts from the controller's own value */
-  start(lockedAddresses: Iterable<string>): void {
+  /** Transport start: every locked parameter starts from the controller's own value, on its lane's channel */
+  start(locked: Iterable<LockTarget>): void {
     this.cancelPending();
     this.held.clear();
     this.glides.clear();
-    for (const address of lockedAddresses) {
+    for (const { channel, address } of locked) {
       const c = this.controllerFor(address);
-      if (c) this.host.sendTransmitted(c, transmittedValue(c));
+      if (c) this.host.sendTransmitted(c, transmittedValue(c), channel);
     }
   }
 
   /**
    * Sequence stopped: locks no longer hold. The controllers' own values are sent again
    * (after `delayMs`, so ringing notes keep their sound) where a lock or an audition
-   * was sent last, and for locked addresses where the last value sent is unknown.
+   * was sent last, and for locked parameters where the device may have another value.
    */
-  stop(lockedAddresses: Iterable<string>, delayMs = 0): void {
+  stop(locked: Iterable<LockTarget>, delayMs = 0): void {
     this.cancelPending();
     this.held.clear();
     this.glides.clear();
-    const addresses = [...lockedAddresses];
+    const targets = [...locked];
     if (delayMs <= 0) {
-      this.restore(addresses);
+      this.restore(targets);
       return;
     }
     this.pendingRelease = setTimeout(() => {
       this.pendingRelease = null;
-      this.restore(addresses);
+      this.restore(targets);
     }, delayMs);
   }
 
@@ -246,20 +274,28 @@ export class ParamLocks {
     this.pendingRelease = null;
   }
 
-  private restore(lockedAddresses: string[]): void {
-    const addresses = new Set(lockedAddresses.filter((a) => !this.sent.has(a)));
-    this.dirty.forEach((address) => addresses.add(address));
-    addresses.forEach((address) => {
+  private restore(locked: LockTarget[]): void {
+    const keys = new Set<string>();
+    for (const { channel, address } of locked) {
+      const key = keyOf(channel, address);
+      const last = this.sent.get(key);
       const c = this.controllerFor(address);
-      if (c) this.host.sendTransmitted(c, transmittedValue(c));
-      this.dirty.delete(address);
+      // never sent, or a lane's own channel and the knob was turned since: it sends on the zone's only
+      if (last === undefined || (channel !== this.host.channel && c && last !== transmittedValue(c))) keys.add(key);
+    }
+    this.dirty.forEach((key) => keys.add(key));
+    keys.forEach((key) => {
+      const { channel, address } = targetOf(key);
+      const c = this.controllerFor(address);
+      if (c) this.host.sendTransmitted(c, transmittedValue(c), channel);
+      this.dirty.delete(key);
     });
-    if (addresses.size > 0) this.host.lockValuesChanged();
+    if (keys.size > 0) this.host.lockValuesChanged();
   }
 
-  /** The highest lane's lock on an address, otherwise the controller's own value */
-  private effectiveValue(address: string, c: CCController): number {
-    const lanes = this.held.get(address);
+  /** The highest lane's lock on a key, otherwise the controller's own value */
+  private effectiveValue(key: string, c: CCController): number {
+    const lanes = this.held.get(key);
     let top = -Infinity;
     let value = transmittedValue(c);
     lanes?.forEach((v, lane) => {
@@ -268,7 +304,7 @@ export class ParamLocks {
         value = v;
       }
     });
-    if (lanes?.size === 0) this.held.delete(address);
+    if (lanes?.size === 0) this.held.delete(key);
     return value;
   }
 }

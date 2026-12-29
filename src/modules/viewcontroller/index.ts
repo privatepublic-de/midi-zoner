@@ -11,11 +11,11 @@ import { MpeMode } from '../zone/mpe';
 import { Sequence } from '../zone/sequence';
 import { ZONES_CHANGED_EVENT, UPDATE_ZONE_VIEW_EVENT, TEMPO_CHANGED_EVENT } from '../zone/interfaces';
 import { Note } from '../zone/note';
-import { showStepProperties } from './step-marks';
+import { showStepProperties, pitchLabel } from './step-marks';
 
 import { initToast, toast } from './toast';
 import { NumberInputController } from './number-input-controller';
-import { UndoHistory } from '../undo-history';
+import { UndoHistory, UNNAMED_GESTURE } from '../undo-history';
 import {
   createActionHandlers,
   ticksToRatchetIndex,
@@ -23,7 +23,9 @@ import {
 } from './actions';
 import { closeCCEditor, initCCEditor, isCCEditorOpen, refreshCCEditor } from './cc-editor';
 import { initPianoRoll } from './piano-roll';
-import { drumNoteLearned, followersOf, initChords, chordsTick, chordsTransport, chordsPause, chordsPanic, chordsLineLoopChanged, chordsMenu, renderChordBlock, keepChords, alignToLine, updateChordChips, updateFollowRows, playChords, refreshChordsSheet } from './chords';
+import { initLaneKit, initLaneKitName, laneKitMenu, showLaneKit } from './lane-kit';
+import { closeLanePopup, initLanePopup, syncLanePopup } from './lane-popup';
+import { drumNoteLearned, followersOf, initChords, chordsTick, chordsTransport, chordsPause, chordsPanic, chordsLineLoopChanged, chordsMenu, renderChordBlock, keepChords, alignToLine, updateChordChips, updateLineBar, playChords, refreshChordsSheet } from './chords';
 import { initTrackView, isTrackView, setTrackView, followTrack, updateLoopChips, invalidateTrackView, beginTakeLoops } from './track-view';
 import { takeStore } from '../take-store';
 import { initMidiImport } from './midi-import';
@@ -34,6 +36,7 @@ import { describeAction, labelForZone, zonePrefix, ARRANGEMENT_LETTERS } from '.
 import { Meter, DEFAULT_METER, METER_CHOICES, meterLabel, sameMeter, parseMeter, startsBeat } from '../meter';
 import { timeline, timelineMeter } from '../timeline';
 import { DIV_TICKS } from '../zone/seq-layer';
+import { panelShown } from './silent-panels';
 import type { PressResult } from '../zone/looper';
 import {
   updateControllerValues,
@@ -55,6 +58,7 @@ import {
   initInputPortsForZone as initInputPortsForZoneInternal,
   getCachedInputPorts
 } from './output-port-manager';
+import { shortPort } from '../port-label';
 import {
   ZonesData,
   ZoneType,
@@ -145,11 +149,19 @@ interface ControllerInitParams {
 const VIEW_ONLY_ACTIONS = new Set([
   'zone_fold_seq',
   'zone_fold_arp',
+  'zone_fold_chords',
   'zone_fold_thru',
+  // (it commits a step of its own where it changes the zone)
+  'seq_lane_kit_file',
+  'seq_lane_open',
+  'seq_drumlane_learn',
   'cc_toggle',
   'iorouting_toggle',
   'iorouting_input'
 ]);
+
+/** Zones (by id, so undo keeps it) whose card keeps the step editor's place; not saved */
+const stepsEdited = new Set<string>();
 
 function initController({
   saveData,
@@ -290,6 +302,16 @@ function initController({
     },
     meter: () => meterOf(zones.arrangementIndex)
   });
+  initLaneKit({
+    zones: () => zones.list,
+    commit: (zoneindex, label, change) => {
+      undoHistory.beforeAction(JSON.stringify(zones), labelForZone(zones.list[zoneindex], zoneindex, label));
+      change();
+      updateValuesForZone(zoneindex);
+      triggerSave();
+    },
+    refresh: (zoneindex) => updateValuesForZone(zoneindex)
+  });
   setMenuHandler(contextHandler);
   initCCEditor({
     zone: (index) => zones.list[index],
@@ -301,6 +323,7 @@ function initController({
     showPage: showControllerPage
   });
   initStepDeselection();
+  initLanePopup(zones);
   // A knob writing parameter locks: the steps' marks and the step editor follow, once per frame
   let lockRedrawPending = false;
   onLockEdited((_zone, zoneindex) => {
@@ -326,6 +349,10 @@ function initController({
       undoHistory.endGesture(JSON.stringify(zones));
     }
   };
+  // ... for every number field, also ones built later without a blur handler (the drum kit's)
+  document.addEventListener('focusout', (ev) => {
+    if ((ev.target as HTMLElement).matches?.('input[type="number"]')) undoHistory.endGesture(JSON.stringify(zones));
+  });
 
   document.addEventListener('input', (ev) => {
     const target = ev.target as HTMLElement;
@@ -344,7 +371,7 @@ function initController({
         () => {
           undoHistory.endGesture(JSON.stringify(zones));
         },
-        { once: true }
+        { once: true, capture: true } // the step editor and a lane's popup keep mouseups to themselves
       );
     }
   });
@@ -357,7 +384,7 @@ function describeElementAction(element: HTMLElement | null): string {
     element?.getAttribute('data-change') ||
     element?.getAttribute('data-action') ||
     element?.getAttribute('data-focus-change');
-  return actionString ? describeAction(actionString, zones) : 'Value';
+  return actionString ? describeAction(actionString, zones) : UNNAMED_GESTURE;
 }
 
 function findTouchedNote(
@@ -431,20 +458,20 @@ function applyPendingToggles(): void {
 }
 
 /**
- * The loop button (the zone's Loop chip, Mackie Rec): records a loop, closes it, overdubs
- * it, at the nearest 1 (see zone/looper.ts); two quick presses clear it
+ * A press that records (Loop without a loop or while it's recorded, Dub, Mackie Rec): records a
+ * loop, closes it, overdubs it, at the nearest 1 (see zone/looper.ts)
  */
 function loopZone(index: number): void {
   const zone = zones.list[index];
   if (!zone) return;
-  // a chords zone's Rec keeps the chords heard as its loop (again: replacing it), from its chip or Mackie
+  // a chords zone keeps the chords heard as its loop (Mackie Rec again: replacing it)
   if (zone.chords) {
     keepChords(zone);
     return;
   }
   // the undo snapshot is taken before, but only handed over when the loop changed
   const before = JSON.stringify(zones);
-  afterLoop(index, before, zone.loopPress(performance.now()));
+  afterLoop(index, before, zone.loopPress());
 }
 
 /** Recordings and overdubs that end on this tick (`elapsed`: ticks since the section began) */
@@ -477,14 +504,12 @@ function afterLoop(index: number, before: string, result: PressResult): void {
   let label = '';
   if (result.kind === 'recorded') label = 'Record Loop';
   else if (result.kind === 'dubbed' && result.added > 0) label = 'Overdub Loop';
-  else if (result.kind === 'cleared') label = 'Clear Loop';
   else if (result.kind === 'empty') toast(`${name}: nothing played, no loop`);
   if (label) {
     undoHistory.beforeAction(before, labelForZone(zone, index, label));
     updateValuesForZone(index);
     triggerSave();
     window.dispatchEvent(new CustomEvent(UPDATE_ZONE_VIEW_EVENT, { detail: zone }));
-    if (result.kind === 'cleared') toast(`${name}: loop cleared`);
   }
   // the chords zones following this zone's line: their chords become loops too
   if (label && (result.kind === 'recorded' || result.kind === 'dubbed')) chordsLineLoopChanged(zone);
@@ -513,8 +538,11 @@ function actionHandler(ev: MouseEvent, overrideaction?: string): void {
     actionString = element.getAttribute('data-focus-change');
     actionString += ':' + (ev.type == 'focus' ? 1 : 0);
   }
-  if (actionString!.endsWith(':zone_loop')) {
-    loopZone(parseInt(actionString!));
+  // Dub and Mackie Rec, and Loop while there is no loop to switch: they go by the nearest 1
+  // (a waiting switch landing on a loop cleared meanwhile records nothing)
+  const loopPressed = actionString!.endsWith(':zone_loop_on') && !zones.list[parseInt(actionString!)]?.loop;
+  if (actionString!.endsWith(':zone_loop') || loopPressed) {
+    if (!landingToggles) loopZone(parseInt(actionString!));
     return;
   }
   {
@@ -687,6 +715,19 @@ function selectorMenu(spec: string): string[] {
   return (c?.discreteValues ?? []).map((_, i) => `${zoneindex}:cc_select_value:${ccindex}:${i}`);
 }
 
+/** A note came in while a drum lane was learning: the lane plays it, on channel `ch` (0–15, null: as set; one undo step) */
+function laneLearned(zone: ZoneType, note: number, ch: number | null): void {
+  const lane = zone.midiLearnDrumLaneIndex;
+  zone.midiLearnDrumLaneIndex = null;
+  const index = zones.list.indexOf(zone);
+  if (lane === null || index < 0) return;
+  undoHistory.beforeAction(JSON.stringify(zones), labelForZone(zone, index, 'Drum Lane Learned'));
+  // the zone's own channel stays "the zone's" (an empty field), so it follows the zone
+  zone.setLane(lane, ch === null ? { note } : { note, channel: ch === zone.channel ? -1 : ch });
+  updateValuesForZone(index);
+  triggerSave();
+}
+
 function meterOf(arrIndex: number): Meter {
   return zones.meters?.[arrIndex] ?? DEFAULT_METER;
 }
@@ -773,6 +814,8 @@ function contextHandler(ev: MouseEvent): void {
           ? selectorMenu(act)
           : act.startsWith('meters:')
             ? meterMenu(act)
+            : act.startsWith('lanekit:')
+              ? laneKitMenu(parseInt(act.slice(8)))
             : act.startsWith('loopmpe:')
               ? loopMpeMenu(parseInt(act.slice(8)))
               : act.startsWith('chords:')
@@ -1051,15 +1094,13 @@ function addPlaceholder(): void {
     'beforeend',
     '<div class="zone addnewzone">' +
       (zones.list.length
-        ? // one segmented control; chords, bass and drums once there is a zone to follow
-          '<div class="addzone"><span class="addzone-lbl">+ Add</span><div class="addzone-seg">' +
-          '<a class="action" title="Add a zone">Zone</a>' +
+        ? // one quiet line; chords, bass and drums zones (rarely added) behind its chevron, once
+          // there is a zone to follow
+          '<div class="addzone"><a class="action" title="Add a zone">+ Add zone</a>' +
           (zones.list.some((z) => !z.chords)
-            ? '<a class="action" data-part="chords" title="Add a zone that plays chords to what another zone plays">Chords zone</a>' +
-              '<a class="action" data-part="bass" title="Add a zone that plays a bass line to what another zone plays">Bass zone</a>' +
-              '<a class="action" data-part="drums" title="Add a zone that plays drums on a drum machine to what another zone plays">Drums zone</a>'
+            ? '<a class="addzone-more" title="Add a zone that follows another one: chords, bass or drums"><i class="material-icons">expand_more</i></a>'
             : '') +
-          '</div></div>'
+          '</div>'
         : // an empty scene: the one thing to do, with a line on what a zone is
           '<a class="action" title="Add a zone">+ Add zone</a>') +
       '<p class="addzone-hint">A zone sends one key range of your keyboard to one MIDI output, with its own arpeggiator, sequencer and controls.</p></div>'
@@ -1161,24 +1202,7 @@ function appendZone(zone: ZoneType, index: number): void {
     e.addEventListener('blur', actionHandler as EventListener);
   });
 
-  // MIDI learn for drum lane note inputs
-  DOM.all(
-    `#zone${index} input[data-change^="${index}:seq_drumlane_note:"]`
-  ).forEach((e) => {
-    e.addEventListener('focus', (ev) => {
-      const laneIndex = parseInt(
-        (ev.target as HTMLInputElement).dataset.change?.split(':')[2] || '-1'
-      );
-      if (laneIndex >= 0) {
-        zone.midiLearnDrumLaneIndex = laneIndex;
-        (ev.target as HTMLInputElement).classList.add('midi-learn-active');
-      }
-    });
-    e.addEventListener('blur', (ev) => {
-      zone.midiLearnDrumLaneIndex = null;
-      (ev.target as HTMLInputElement).classList.remove('midi-learn-active');
-    });
-  });
+  initLaneKitName(zone);
 
   let isDragSelect = false;
   function updateDragSelectStyle(): void {
@@ -1193,6 +1217,11 @@ function appendZone(zone: ZoneType, index: number): void {
   }
   DOM.on(`#zone${index} .step-info`, 'mouseup', (ev) => {
     ev.stopPropagation();
+  });
+  DOM.on(`#zone${index} .lane-pop`, 'mouseup', (ev) => {
+    ev.stopPropagation(); // keeps the step selection
+    // a slider keeps no focus, so Space goes on starting and stopping
+    if ((ev.target as HTMLElement).matches('input[type="range"]')) (ev.target as HTMLElement).blur();
   });
   DOM.on(`#zone${index} .seqtools`, 'mouseup', (ev) => {
     ev.stopPropagation();
@@ -1370,9 +1399,6 @@ function appendZone(zone: ZoneType, index: number): void {
       }
       hideOnLeaveTimeout = setTimeout(() => {
         (this as HTMLElement).style.display = 'none';
-        (this as HTMLElement)
-          .closest('.drum-lane')
-          ?.classList.remove('euc-open');
       }, 667);
     });
     e.addEventListener('mousemove', function () {
@@ -1484,33 +1510,43 @@ function updateValuesForZone(index: number): void {
     const silent = keysOff && !zone.playsByItself;
     DOM.switchClass(zoneElement, keysOff && !silent, 'keys-off');
     DOM.switchClass(zoneElement, silent && soloedOut, 'soloed-out');
-    DOM.switchClass(zoneElement, silent && (!zone.enabled || foldSoloedOut), 'disabled');
+    const folded = silent && (!zone.enabled || foldSoloedOut);
+    DOM.switchClass(zoneElement, folded, 'disabled');
     // the keyboard strip is drawn as outlines while your keys don't reach the zone
     if (zone.keysDrawnOff !== keysOff) zone.requestRender();
     DOM.switchClass(zoneElement, zone.show_cc, 'show-cc');
     // cards: the folds under the takes rows show the panels (switching Seq or Arp moves nothing)
-    DOM.switchClass(zoneElement, zone.show_seq_panel, 'fold-seq');
-    DOM.switchClass(zoneElement, zone.show_arp_panel, 'fold-arp');
+    // (a silent card folds them away until their › is pressed on it)
+    const seqShown = panelShown(zone, 'seq', folded);
+    const arpShown = panelShown(zone, 'arp', folded);
+    DOM.switchClass(zoneElement, seqShown, 'fold-seq');
+    // once a step was edited in a card, its step editor keeps its place until the panel closes
+    // (not for steps selected in the piano roll or the Tracks dock, which show it elsewhere)
+    if (!seqShown) stepsEdited.delete(zone.id);
+    else if (sequence.hasSelection && !zone.elements.stepInfoHost && !document.body.classList.contains('track-view')) stepsEdited.add(zone.id);
+    if (zone.elements.sequencerElement) DOM.switchClass(zone.elements.sequencerElement, stepsEdited.has(zone.id), 'steps-edited');
+    DOM.switchClass(zoneElement, arpShown, 'fold-arp');
+    const chordsShown = !!zone.chords && panelShown(zone, 'chords', folded);
+    DOM.switchClass(zoneElement, chordsShown, 'fold-chords');
+    DOM.switchClass(zoneElement, folded && (seqShown || arpShown || chordsShown), 'silent-open');
     DOM.switchClass(zoneElement, zone.show_thru_panel, 'fold-thru');
     markBeats(zone, zoneElement as HTMLElement);
-    // the cards' switches say a little about themselves: "Seq 16 steps" ("16 steps · 4 lanes" for
-    // drums), "Arp Up"
-    // and the cards' panel headings the same, with "off" while the feature is off
     const setText = (el: Element | null, text: string): void => {
       if (el && el.textContent !== text) el.textContent = text;
     };
+    // the switches say in their tooltips what they play ("16 steps", "Up")
     const hints = sequence.chordHints && !sequence.isDrumSequence;
     const seqText = sequence.isDrumSequence ? `${sequence.length} steps · ${sequence.drumLanes} lanes` : hints ? `${sequence.length} steps · hints` : `${sequence.length} steps`;
     // Chord hints: offered on a zone others follow (or one that has them on)
     DOM.switchClass(zoneElement, hints, 'seq-hints');
     DOM.switchClass(zoneElement, !zone.chords && followersOf(zone).length > 0, 'followed-line');
-    setText(zoneElement.querySelector('.channels > .showseq .sw-extra'), seqText);
-    setText(zoneElement.querySelector('.seq > .panel-head .ph-extra'), sequence.active ? seqText : seqText + ' · off');
+    const seqSwitch = zoneElement.querySelector<HTMLElement>('.channels > .showseq');
+    if (seqSwitch) seqSwitch.title = `Step sequencer on/off (${seqText})`;
     const dirs = zoneElement.querySelector<HTMLSelectElement>('select.arp_direction');
     if (dirs) {
       const arpText = dirs.options[zone.arp_direction]?.text ?? '';
-      setText(zoneElement.querySelector('.channels > .showarp .sw-extra'), arpText);
-      setText(zoneElement.querySelector('.arp-settings-block > .panel-head .ph-extra'), zone.arp_enabled ? arpText : arpText + ' · off');
+      const arpSwitch = zoneElement.querySelector<HTMLElement>('.channels > .showarp');
+      if (arpSwitch) arpSwitch.title = `Arpeggiator on/off (${arpText})`;
     }
 
     // the panel is kept up to date while it's on (Tracks, cards) or its fold is open (cards)
@@ -1526,9 +1562,7 @@ function updateValuesForZone(index: number): void {
         (zone.elements.get('.seq_lanes') as HTMLInputElement).value = String(
           sequence.drumLanes
         );
-        (
-          zone.elements.get('.drum-step-container') as HTMLElement
-        )?.style.setProperty('--drum-lanes', String(sequence.drumLanes));
+        showLaneKit(zone);
         const drumLaneSoloCount = sequence.getDrumLaneSoloCount();
         for (
           let laneIndex = 0;
@@ -1562,20 +1596,6 @@ function updateValuesForZone(index: number): void {
             `.lane${laneIndex} .seq_toggle_lane_solo`,
             isSoloed
           );
-          const numberElement = zone.elements.get(
-            `input[data-change="${index}:seq_drumlane_note:${laneIndex}"]`
-          ) as HTMLInputElement;
-          numberElement.value = String(lane.note);
-          numberElement.title = 'The lane plays ' + Note.display(lane.note);
-          const laneStepsEl = zone.elements.get(
-            `input[data-change="${index}:seq_drum_lane_steps:${laneIndex}"]`
-          ) as HTMLInputElement | null;
-          if (laneStepsEl)
-            laneStepsEl.value = String(lane.length ?? sequence.length);
-          const laneLabelEl = zone.elements.get(
-            `input[data-change="${index}:seq_drum_lane_label:${laneIndex}"]`
-          ) as HTMLInputElement | null;
-          if (laneLabelEl) laneLabelEl.value = (lane as any).label ?? '';
           for (
             let stepIndex = 0;
             stepIndex < Sequence.MAX_STEPS_DRUMS;
@@ -1591,7 +1611,7 @@ function updateValuesForZone(index: number): void {
               const step = lane.steps[stepIndex];
               // A step with locks only is no hit: it shows its lock mark
               DOM.switchClass(stepElement, step != null && step.notesArray.length > 0, 'active');
-              showStepProperties(stepElement as HTMLElement, step ?? null);
+              showStepProperties(stepElement as HTMLElement, step ?? null, lane);
               if (
                 sequence.selectedStepNumbers.has(
                   Sequence.getIdForDrumStep(laneIndex, stepIndex)
@@ -1606,7 +1626,9 @@ function updateValuesForZone(index: number): void {
             }
           }
         }
+        syncLanePopup(zone);
       } else {
+        syncLanePopup(zone);
         DOM.removeClass(
           zone.elements.sequencerGridStepElements!,
           'selected-step',
@@ -1648,6 +1670,13 @@ function updateValuesForZone(index: number): void {
         }
         if (sequence.stepAdvance) {
           zone._$('.seq-step-advance')?.classList.add('selected');
+        }
+        if (sequence.isDrumSequence) {
+          // the selected hits' pitch ("…" when they differ: − and + move each)
+          const pitches = sequence.selectedSteps.filter((st) => st?.notesArray.length).map((st) => st!.pitch);
+          const now = zone._$('.pitch-now');
+          if (now) now.textContent = pitches.some((p) => p !== pitches[0]) ? '…' : pitchLabel(pitches[0] ?? 0);
+          zone._$('.step-pitch')?.classList.toggle('off', pitches.length === 0);
         }
         const step = sequence.selectedStep;
         if (step && step.length > 0) {
@@ -1808,7 +1837,7 @@ function updateValuesForZone(index: number): void {
       // a line zone renamed: the Follows lists say its name
       zones.list.forEach((z) => z.chords && renderChordBlock(z));
       // who follows it (its card's row)
-      updateFollowRows();
+      updateLineBar();
       // the zone the Chords sheet showed stopped playing chords: it closes
       refreshChordsSheet();
     }
@@ -1832,6 +1861,7 @@ function updateValuesForZone(index: number): void {
       });
     }
 
+    setText(zoneElement.querySelector('.oct-now'), zone.octave > 0 ? `+${zone.octave}` : zone.octave < 0 ? `−${-zone.octave}` : '0');
     zone.elements.octaveSelectors!.forEach((e) => {
       const parts = e.getAttribute('data-action')!.split(':');
       if (parts[2] == String(zone.octave)) {
@@ -1953,11 +1983,42 @@ function updateValuesForZone(index: number): void {
       if (zone.mpe === MpeMode.PASS) chText = 'MPE';
       else if (zone.mpe === MpeMode.COLLAPSE) chText = `MPE→${zone.channel + 1}`;
       if (chEl) chEl.textContent = chText;
+      showShortRouting(zone, noOutput, isPreset ? nameField.value : '');
     }
     updateControllerValues(zone, index);
     updateGeneralButtons();
     syncRangeFills(zoneElement as HTMLElement);
   }
+}
+
+/**
+ * The Tracks header's short routing label ("MM - 1", "PC → mx - 1"; a device named by the user as
+ * it is) and, in every view, the whole routing as the chip's tooltip
+ */
+function showShortRouting(zone: Zone, noOutput: boolean, deviceName: string): void {
+  const display = zone._$('.iorouting-display') as HTMLElement | null;
+  const short = display?.querySelector<HTMLElement>('.iorouting-short');
+  if (!display || !short) return;
+  const known = (id: string) => {
+    const name = zones.knownPortNames?.[id];
+    return typeof name === 'string' ? name : '';
+  };
+  const channel = zone.channel + 1;
+  const wanted = zone.preferredOutputPortId;
+  const outPort = getCachedOutputPorts().find((p) => p.id === wanted);
+  const outName = outPort ? outPort.fullName ?? outPort.name : known(wanted);
+  const missing = !outPort && !!outName;
+  const inPort = getCachedInputPorts().find((p) => p.id === zone.inputPortId);
+  const inName = zone.inputPortId ? inPort?.fullName ?? inPort?.name ?? (known(zone.inputPortId) || '?') : '';
+
+  const out = deviceName || (outName ? `${missing ? '⚠ ' : ''}${shortPort(outName)} - ${channel}` : 'No output');
+  short.textContent = (inName ? `${shortPort(inName)} → ` : '') + out;
+  short.classList.toggle('missing', missing || (noOutput && !outName));
+
+  const outText = outName ? `${outName}, channel ${channel}${missing ? ' (not connected)' : ''}` : 'none';
+  const inText = !inName ? 'global' : inName + (zone.inputChannel !== null ? `, channel ${zone.inputChannel + 1}` : '');
+  const mpeText = zone.mpe === MpeMode.PASS ? 'pass through' : zone.mpe === MpeMode.COLLAPSE ? 'to one channel' : 'off';
+  display.title = `${deviceName ? deviceName + '\n' : ''}Output: ${outText}\nInput: ${inText}\nMPE: ${mpeText}`;
 }
 
 function allMuteOff(): void {
@@ -2051,6 +2112,7 @@ function initStepDeselection(): void {
       closeCCEditor();
       return;
     }
+    if (closeLanePopup()) return;
     clearSelections(null);
   });
 }
@@ -2159,6 +2221,7 @@ export {
   chordsPanic,
   playChords,
   drumNoteLearned,
+  laneLearned,
   setToggleBoundary,
   selectArrangement,
   switchZonesToArrangement,

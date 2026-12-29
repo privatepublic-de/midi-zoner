@@ -31,7 +31,7 @@ const arg = (name) => {
 };
 const OUT = path.resolve(arg('--out') ?? path.join(ROOT, '..', 'midi-zoner.wiki', 'images', 'scr'));
 // shots taken inside another one
-const PART_OF = { 'param-locks': 'seq-melodic', 'device-presets': 'controller-edit' };
+const PART_OF = { 'param-locks': 'seq-melodic', 'device-presets': 'controller-edit', 'drums-sheet': 'drums-zone' };
 const ONLY = arg('--only')?.split(',').map((n) => PART_OF[n] ?? n);
 const KEEP = process.argv.includes('--keep');
 const NO_ANIM = process.argv.includes('--no-anim');
@@ -583,14 +583,71 @@ const SHOTS = {
     );
   },
   async 'chords-sheet'() {
-    await click(`${zoneSel(1)} .cs-edit`);
+    // › shows the card's panel, its All settings opens the sheet
+    const fold = `${zoneSel(1)} .showchords .sw-open`;
+    await click(fold);
+    await wait(300);
+    await click(`${zoneSel(1)} .cb-all`);
     await wait(700);
     await capture('chords-sheet');
     await key('Escape');
+    await wait(200);
+    await click(fold);
   },
+  // a chords zone's card with its panel open, following live
+  async 'chords-panel'() {
+    const fold = `${zoneSel(1)} .showchords .sw-open`;
+    await tall(async () => {
+      await click(fold);
+      await followLive(async () => {
+        await transport(true);
+        await bars(3);
+        await captureEl('chords-panel', zoneSel(1), 4);
+        await transport(false);
+      });
+      await click(fold);
+    });
+  },
+  // Drums plays drums to the lead for these (undone after): its card, and its kit in the sheet
+  async 'drums-zone'() {
+    const fold = `${zoneSel(3)} .showchords .sw-open`;
+    await tall(async () => {
+      await click(`${zoneSel(3)} .zonemenu`);
+      await wait(300);
+      await click('#contextmenu [data-action="3:zone_chords_play:drums"]');
+      await wait(500);
+      await click(fold);
+      await wait(300);
+      await transport(true);
+      await bars(3);
+      await captureEl('drums-zone', zoneSel(3), 4);
+      await transport(false);
+    });
+    await click(`${zoneSel(3)} .cb-all`);
+    await wait(700);
+    await capture('drums-sheet');
+    await key('Escape');
+    await click(fold);
+    await click('#undoBtn');
+    await wait(400);
+  },
+  // a drum lane's settings under its name
+  async 'lane-popup'() {
+    await tall(async () => {
+      const lane = `${zoneSel(3)} .lane-name`;
+      await pressEl(lane, 1);
+      await wait(300);
+      await capture('lane-popup', await union([`${zoneSel(3)} .seq`, `${zoneSel(3)} .lane-pop`]), 6);
+      await key('Escape');
+    });
+  },
+  // with its menu open (under the chevron)
   async 'add-control'() {
     await tall(async () => {
-      await captureEl('add-control', '#zones .addnewzone', 8);
+      await click('#zones .addnewzone .addzone-more');
+      await wait(300);
+      await capture('add-control', await union([['#zones .addnewzone a.action'], '#contextmenu']), 14);
+      await key('Escape');
     });
   },
   async 'mini-view'() {
@@ -643,7 +700,7 @@ const SHOTS = {
     await view('cards');
   },
   // ---- animations ----
-  // Recording a loop: Rec on a 1, a phrase, Rec again; it plays at once (Pluck has an input of its own)
+  // Recording a loop: Loop on a 1, a phrase, Loop again; it plays at once (Pluck has an input of its own)
   async 'anim-loop-record'() {
     await viewport(W, 1200);
     await view('tracks');
@@ -655,7 +712,7 @@ const SHOTS = {
     pointerAt = [r.x + 200, r.y + r.height - 20];
     await wait(300);
     const beat = 60000 / TEMPO;
-    const chip = `${zoneSel(4)} .showloop`;
+    const chip = `${zoneSel(4)} .showloopsw`;
     const chipText = () => js(`document.querySelector('${chip}').textContent.replace(/\\s+/g, ' ').trim()`);
     const chipLog = [];
     const logger = DEBUG ? setInterval(() => chipText().then((t) => (chipLog.length === 0 || chipLog[chipLog.length - 1][1] !== t) && chipLog.push([Date.now() % 100000, t])), 50) : null;
@@ -663,11 +720,11 @@ const SHOTS = {
     // Pluck's row grows a take lane once it records: Arp's row below keeps the crop steady
     await record('anim-loop-record', [zoneSel(4), zoneSel(5)], async () => {
       await transport(true);
-      // Rec late in bar 1: it waits for the coming 1 (blinks)
+      // Loop late in bar 1: it waits for the coming 1 (blinks)
       await wait(1300);
       await glideClick(chip, 0, 600);
       // recording from that 1: two bars of a phrase in eighths
-      await cdp.until(`/Rec 1/.test(document.querySelector('${chip}').textContent)`, 5000, 'the recording');
+      await cdp.until(`/Loop 1/.test(document.querySelector('${chip}').textContent)`, 5000, 'the recording');
       const phrase = ['D4', 'F4', 'A4', 'C5', 'A4', 'F4', 'G4', 'E4', 'D4', 'E4', 'F4', 'A4', 'G4', 'E4', 'C4', 'D4'];
       const t0 = Date.now();
       const playing = (async () => {
@@ -679,9 +736,9 @@ const SHOTS = {
           await js(`__check.play([0x80, ${n}, 0], 'pads'); true`);
         }
       })();
-      // Rec again while the chip says a press makes 2 bars (it says so for a bar, from the middle
+      // Loop again while the chip says a press makes 2 bars (it says so for a bar, from the middle
       // of the second): the loop closes at that 1 and plays at once
-      await cdp.until(`/Rec 2/.test(document.querySelector('${chip}').textContent)`, 8000, 'Rec 2');
+      await cdp.until(`/Loop 2/.test(document.querySelector('${chip}').textContent)`, 8000, 'Loop 2');
       const r = await rect(chip);
       await glide(r.x + r.width / 2, r.y + r.height / 2, 500);
       await wait(400);
@@ -711,14 +768,17 @@ const SHOTS = {
   },
   // Chords and bass follow the lead live: the key heard, the chord in each switch, their lanes
   async 'anim-chords'() {
+    // a low window: the key heard is in the bar at the bottom, over the cards
+    await viewport(W, 480);
     await followLive(async () => {
       await transport(true);
       await bars(1);
-      await record('anim-chords', [zoneSel(0), zoneSel(1)], () => bars(4), { fps: 10 });
+      await record('anim-chords', null, () => bars(4), { fps: 10 });
       await transport(false);
     });
+    await viewport();
   },
-  // A take becomes the loop: another take, Loop n bars hovered (its bars outlined), clicked
+  // A take becomes the loop: another take, Make loop hovered (its bars outlined), clicked
   async 'anim-take-to-loop'() {
     await view('tracks');
     await pickLeadTake();
@@ -744,7 +804,7 @@ const SHOTS = {
     await dock(false);
     await transport(true);
     await bars(1);
-    await click(`${zoneSel(4)} .showloop`);
+    await click(`${zoneSel(4)} .showloopsw`);
     const line = ['D4', 'F4', 'A4', 'C5', 'A4', 'F4', 'G4', 'E4', 'D4', 'A3', 'C4', 'D4'];
     for (const n of line) {
       await js(`__check.play([0x90, ${pitch(n)}, 96], 'pads'); true`);
@@ -788,14 +848,14 @@ async function main() {
     // no toasts in the pictures
     await js(`(() => { const s = document.createElement('style'); s.textContent = '#toast { display: none !important; }'; document.head.appendChild(s); return true; })()`);
 
-    // The lead's newest take becomes its loop (Loop n bars in the track view); its followers make theirs
+    // The lead's newest take becomes its loop (Make loop in the track view); its followers make theirs
     await wait(800);
     await press(...(await js(`(() => { const r = document.querySelector('${zoneSel(0)} .track-lane').getBoundingClientRect(); return [r.x + 40, r.y + 20]; })()`)));
     await wait(300);
     await click('.tc-keep');
     await wait(500);
     // Keys keeps the chords it works out from the lead's loop as its own loop (Bass gets one with it)
-    await click(`${zoneSel(1)} .showloop`);
+    await click(`${zoneSel(1)} .showloopsw`);
     await wait(1500);
     const loops = await js(`JSON.parse(localStorage.zones).list.map(z => z.label + ':' + !!(z.arrangements[0].loop))`);
     console.log('  loops:', loops.join(' '));

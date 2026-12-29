@@ -109,7 +109,12 @@ interface HistoryNote {
   end: number | null; // null while sounding
   live?: boolean; // played through from the input (it also shows in the take being recorded)
   take?: boolean; // live, from the take playing along (not in the take being recorded)
+  /** The drum lane that played it */
+  lane?: number;
 }
+
+/** A sounding note's place in NoteHistory: its pitch, or its drum lane and pitch */
+const openKey = (pitch: number, lane: number): number => (lane + 1) * 128 + pitch;
 
 /**
  * The notes a zone sent this session, at session positions, in the order they
@@ -121,7 +126,7 @@ class NoteHistory {
   // A note that started this long before a range is still looked at by between()
   static LOOKBACK = 96 * 64;
   notes: HistoryNote[] = [];
-  /** The notes still sounding, by pitch (one each: a note-on ends the pitch's earlier note) */
+  /** The notes still sounding, by pitch and drum lane (one each: a note-on ends the earlier one) */
   private open = new Map<number, HistoryNote>();
   low = 128;
   high = -1;
@@ -145,12 +150,13 @@ class NoteHistory {
     return notes.slice(lo, end);
   }
 
-  noteOn(pitch: number, velo: number, live = false, take = false): void {
+  /** `lane`: a drum lane's hit (lanes may share a pitch, each on its own channel), -1: none */
+  noteOn(pitch: number, velo: number, live = false, take = false, lane = -1): void {
     if (!timeline.running) return;
-    this.noteOff(pitch);
-    const note: HistoryNote = { pitch, velo, start: sessionNow(), end: null, live, ...(take ? { take } : {}) };
+    this.noteOff(pitch, lane);
+    const note: HistoryNote = { pitch, velo, start: sessionNow(), end: null, live, ...(take ? { take } : {}), ...(lane >= 0 ? { lane } : {}) };
     this.notes.push(note);
-    this.open.set(pitch, note);
+    this.open.set(openKey(pitch, lane), note);
     if (pitch < this.low) this.low = pitch;
     if (pitch > this.high) this.high = pitch;
     // beyond MAX: the oldest go in batches, not one on every note
@@ -165,10 +171,11 @@ class NoteHistory {
     }
   }
 
-  noteOff(pitch: number): void {
-    const n = this.open.get(pitch);
+  noteOff(pitch: number, lane = -1): void {
+    const key = openKey(pitch, lane);
+    const n = this.open.get(key);
     if (!n) return;
-    this.open.delete(pitch);
+    this.open.delete(key);
     n.end = Math.max(n.start, releaseAt());
   }
 
@@ -181,7 +188,7 @@ class NoteHistory {
 
   /** The pitches still sounding */
   sounding(): number[] {
-    return [...this.open.keys()];
+    return [...this.open.values()].map((n) => n.pitch);
   }
 }
 

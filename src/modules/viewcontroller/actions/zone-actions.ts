@@ -4,8 +4,9 @@ import { ActionContext, ActionHelpers, ActionMap } from '../types';
 import { ipcRenderer } from 'electron';
 import { MpeMode, sanitizeBendRange, sanitizePressureFrom, zoneInputClaims } from '../../zone/mpe';
 import { ARRANGEMENT_LETTERS, labelForZone } from '../action-labels';
-import { playChords, stopChords, toggleChords, alignToLine, chordsTakeAlongChanged } from '../chords';
+import { playChords, stopChords, toggleChords, alignToLine, lineZoneOf, openChordsSheet } from '../chords';
 import { importMidiFile } from '../midi-import';
+import { togglePanel } from '../silent-panels';
 
 export function createZoneActions(
   ctx: ActionContext,
@@ -234,6 +235,11 @@ export function createZoneActions(
       zone.octave = parseInt(actionParam1);
       updateValuesForZone(zoneindex);
     },
+    // the cards' − / +
+    zone_octave_step: () => {
+      zone.octave = Math.max(-3, Math.min(3, zone.octave + parseInt(actionParam1)));
+      updateValuesForZone(zoneindex);
+    },
     zone_export: async () => {
       // with its takes (they aren't part of the scene data)
       const takes = takeStore.toJSON(zone.id);
@@ -246,21 +252,24 @@ export function createZoneActions(
           }
         });
     },
-    // the shown take plays along (as if played, from bar 1 of every run), or none
-    zone_take_play: () => {
-      if (zone.chords) return;
-      zone.setPlayTake(zone.playingTake ? null : takeStore.shownTake(zone.id)?.id ?? null);
-      chordsTakeAlongChanged(zone);
-      updateValuesForZone(zoneindex);
-    },
     // the cards' folds: show or hide a panel, the feature stays as it is
     zone_fold_seq: () => {
-      zone.show_seq_panel = !zone.show_seq_panel;
+      togglePanel(zone, 'seq');
       updateValuesForZone(zoneindex);
       triggerSave();
     },
     zone_fold_arp: () => {
-      zone.show_arp_panel = !zone.show_arp_panel;
+      togglePanel(zone, 'arp');
+      updateValuesForZone(zoneindex);
+      triggerSave();
+    },
+    // a chords, bass or drums zone's main settings; following no zone (⚠): the sheet, to choose one
+    zone_fold_chords: () => {
+      if (!lineZoneOf(zone)) {
+        openChordsSheet(zone);
+        return;
+      }
+      togglePanel(zone, 'chords');
       updateValuesForZone(zoneindex);
       triggerSave();
     },

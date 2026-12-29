@@ -18,47 +18,40 @@
       class="ch showseq"
       data-action="${index}:toggle_seq"
       title="Step sequencer on/off"
-    ><span class="sw-name">Seq</span><small class="sw-extra"></small></div>
+    ><span class="sw-name">Seq</span><a class="sw-open" data-action="${index}:zone_fold_seq" title="Show or hide the sequencer's steps"><i class="material-icons">expand_more</i></a></div>
     <div
       class="ch showchords"
       data-action="${index}:zone_chords_on"
       title="Chords on/off"
-    ><span class="chc-part">Chords</span><span class="chc-now">–</span></div>
+    ><span class="chc-part">Chords</span><span class="chc-now">–</span><a class="sw-open" data-action="${index}:zone_fold_chords"><i class="material-icons">expand_more</i></a></div>
     <div class="chordnow" title="The chord playing now">–</div>
     <div
       class="ch showarp arp_enabled"
       data-action="${index}:zone_arp_enabled"
       title="Arpeggiator on/off"
-    ><span class="sw-name">Arp</span><small class="sw-extra"></small></div>
+    ><span class="sw-name">Arp</span><a class="sw-open" data-action="${index}:zone_fold_arp" title="Show or hide the arp's settings"><i class="material-icons">expand_more</i></a></div>
     <div class="loopgroup">
-      <div
-        class="ch showtake"
-        data-action="${index}:zone_take_play"
-        title="Play the shown take along from bar 1 of every run, as if played on/off"
-      >
-        Take
-      </div>
       <div
         class="ch showloopsw"
         data-action="${index}:zone_loop_on"
-        title="No loop yet: record one with Rec"
+        title="Loop: press on a 1, play, press on a later 1; it goes round from there"
       >
         Loop
       </div>
       <div
         class="ch showloop"
         data-action="${index}:zone_loop"
-        title="Rec: press on a 1 to record a loop, on a later 1 to close it; it plays at once. A little late is fine: the bar before counts as its pick-up"
+        title="Dub: press on a 1 to add to the loop, on a later 1 to end it"
       >
-        Rec
+        Dub
       </div>
+      <a class="sw-takes none" title="No loop and no takes yet"><i class="material-icons">expand_more</i></a>
     </div>
     <div
       class="ch showccs"
       data-action="${index}:cc_toggle"
       title="Show this zone's controllers"
     ><span class="cc-long">Controllers</span><span class="cc-short">CC</span></div>
-    <div class="card-ends"></div>
     <input
       type="text"
       class="zone-label"
@@ -79,6 +72,7 @@
           ><span class="iorouting-portname"></span
           ><span class="iorouting-ch"></span
         ></span>
+        <span class="iorouting-short"></span>
       </div>
       <div class="iorouting-popup popup hideonleave">
         <div class="ior-out">
@@ -245,7 +239,6 @@
       data-action="${index}:zone_send_clock"
       title="Send MIDI clock to this zone's output on/off"
     ><i class="material-icons">schedule</i></div>
-    <div class="hdr-break"></div>
     <div class="zonetools">
       <div
         class="zonemenu rtool"
@@ -259,25 +252,20 @@
       </div>
     </div>
   </div>
-  <div class="mini-lane" title="What this zone plays: behind the playhead what it sent, ahead what comes (dashed: won't sound, e.g. Seq off or a step skipped by its condition). A waiting switch shows where it lands"><canvas></canvas><div class="card-follow"></div><div class="lane-status cb-status"></div><a class="lane-takes"></a></div>
-  <div class="chords-sum"></div>
+  <div class="mini-lane" title="What comes: the loop, the sequence or the take playing along, a chords zone's chords (dashed or dim: won't sound, e.g. Seq off or a step skipped by its condition). A waiting switch shows where it lands"><canvas></canvas></div>
   <div class="card-folds">
-    <a class="cf-fold cf-seq" data-action="${index}:zone_fold_seq" title="Show or hide the sequencer's steps (Seq switches it on/off)"><i class="material-icons">expand_more</i>Sequencer</a>
-    <a class="cf-fold cf-arp" data-action="${index}:zone_fold_arp" title="Show or hide the arp's settings (Arp switches it on/off)"><i class="material-icons">expand_more</i>Arp</a>
-    <a class="cf-fold cf-cc" data-action="${index}:cc_toggle" title="Show or hide this zone's controllers"><i class="material-icons">expand_more</i>Controllers</a>
-    <a class="cf-fold cf-thru" data-action="${index}:zone_fold_thru" title="Show or hide what passes from your keyboard to the device, how hard notes play, and its program"><i class="material-icons">expand_more</i>Thru, Velocity, Program<span class="thru-dot" title="Thru differs from a new zone's settings"></span><span class="program-num" title="The program sent to the device"></span></a>
+    <a class="cf-fold cf-cc" data-action="${index}:cc_toggle" title="Show or hide this zone's controllers"><span class="cf-name">Controllers</span><i class="material-icons">expand_more</i></a>
+    <a class="cf-fold cf-thru" data-action="${index}:zone_fold_thru" title="Thru, velocity, program: show or hide what passes from your keyboard to the device, how hard notes play, and its program">Thru<span class="thru-dot" title="Thru differs from a new zone's settings"></span><span class="program-num" title="The program sent to the device"></span><i class="material-icons">expand_more</i></a>
   </div>
   <div
     class="seq shadowed-zone-block"
     data-contextmenu="${index}:seq_copy,${index}:seq_paste,-,${index}:seq_clear_all"
   >
-    <a class="panel-head" data-action="${index}:zone_fold_seq" title="Hide the sequencer (Seq switches it on/off)"
-      ><i class="material-icons">expand_more</i>Sequencer<small class="ph-extra"></small></a
-    >
     <div class="grid">
       <div class="step-container">${sequencerGrid}</div>
       <div class="drum-step-container">${drumLanes}</div>
     </div>
+    ${lanePopup}
     <div class="seqtools">
       <div class="action seq_drum_tracks" title="A melodic sequence, drum lanes or chord hints (on a zone chords or bass zones follow)">
         <span class="mode-notes" data-action="${index}:seq_mode_notes">Notes</span
@@ -370,12 +358,47 @@
       >
         <i class="material-icons">piano</i><span class="head-word">Piano roll</span>
       </div>
+      <div class="lane-kit-box">
+        <div
+          class="action menu-button lane-kit"
+          title="The kit: names, notes and channels for all lanes at once, for every arrangement (• : changed since)"
+          data-contextclick
+          data-contextmenu="lanekit:${index}"
+        >
+          <span class="label">Kit</span><span class="lane-kit-name"></span><i class="material-icons">expand_more</i>
+        </div>
+        <input type="text" class="lane-kit-save" placeholder="Name the kit, then Enter" spellcheck="false" hidden />
+      </div>
       <div style="flex-grow: 1"></div>
+      <div class="card-swing">
+        <div class="label">Swing</div>
+        <div class="percent-holder" title="Swing: every other step of the sequence and the arp comes later">
+          <input
+            type="range"
+            class="percent swing-amount"
+            data-change="${index}:zone_swing_amount"
+            id="swing_seq${index}"
+            min="0"
+            max="100"
+            value="0"
+            tabindex="-1"
+          />
+          <output for="swing_seq${index}">---</output>
+        </div>
+      </div>
     </div>
     <div class="step-info popup" data-action="${index}:ignore">
       <div class="step-controls">
         <div class="stepmarker listen-indicator"></div>
         <div class="step-notes"></div>
+        <div class="step-pitch">
+          <div class="label">Pitch</div>
+          <div class="oct-step">
+            <a data-action="${index}:seq_step_pitch:-1" title="A semitone lower (⇧-click: an octave)">−</a>
+            <a class="pitch-now" data-action="${index}:seq_step_pitch:0" title="Semitones from the lane's note: play a key to set it (click: back to 0)">0</a>
+            <a data-action="${index}:seq_step_pitch:1" title="A semitone higher (⇧-click: an octave)">+</a>
+          </div>
+        </div>
         <div class="label">Velocity</div>
         <div class="percent-holder">
           <input
@@ -559,9 +582,6 @@
   </div>
   <div class="chords-block shadowed-zone-block"></div>
   <div class="arp-settings-block shadowed-zone-block">
-    <a class="panel-head" data-action="${index}:zone_fold_arp" title="Hide the arp's settings (Arp switches it on/off)"
-      ><i class="material-icons">expand_more</i>Arp<small class="ph-extra"></small></a
-    >
     <div class="arp-settings">
       <div class="label">Direction</div>
       <div class="drop-down">
@@ -613,6 +633,22 @@
         ${checkboxIcons}Repeat
       </div>
       <div class="arp-head-tools">
+      <div class="card-swing">
+        <div class="label">Swing</div>
+        <div class="percent-holder" title="Swing: every other step of the sequence and the arp comes later">
+          <input
+            type="range"
+            class="percent swing-amount"
+            data-change="${index}:zone_swing_amount"
+            id="swing_arp${index}"
+            min="0"
+            max="100"
+            value="0"
+            tabindex="-1"
+          />
+          <output for="swing_arp${index}">---</output>
+        </div>
+      </div>
         <div
           class="check arp_transpose"
           data-action="${index}:zone_arp_transpose"
@@ -730,32 +766,31 @@
           tabindex="-1"
         />
       </div>
-      <div
-        class="action"
-        title="Shift the pattern to the left"
-        data-action="${index}:zone_arp_pattern_shift:-1"
-      >
-        <i class="material-icons">chevron_left</i>
+      <div class="pattern-shift">
+        <div
+          class="action"
+          title="Shift the pattern to the left"
+          data-action="${index}:zone_arp_pattern_shift:-1"
+        >
+          <i class="material-icons">chevron_left</i>
+        </div>
+        <div
+          class="action"
+          title="Shift the pattern to the right"
+          data-action="${index}:zone_arp_pattern_shift:1"
+        >
+          <i class="material-icons">chevron_right</i>
+        </div>
       </div>
       <div
         class="pattern"
         data-dblclickaction="${index}:zone_arp_pattern"
         title="Click or drag over steps to switch them on or off (double-click: reset)"
       ></div>
-      <div
-        class="action"
-        title="Shift the pattern to the right"
-        data-action="${index}:zone_arp_pattern_shift:1"
-      >
-        <i class="material-icons">chevron_right</i>
-      </div>
     </div>
   </div>
 
   <div class="ccpots shadowed-zone-block">
-    <a class="panel-head" data-action="${index}:cc_toggle" title="Hide this zone's controllers"
-      ><i class="material-icons">expand_more</i>Controllers</a
-    >
     <div class="cctools">
       <div class="cc-pages" role="tablist" aria-label="Controller pages"></div>
       <div style="flex-grow: 1"></div>
@@ -778,9 +813,6 @@
     <div class="container"></div>
   </div>
   <div class="thru-panel shadowed-zone-block">
-    <a class="panel-head" data-action="${index}:zone_fold_thru" title="Hide Thru, Velocity, Program"
-      ><i class="material-icons">expand_more</i>Thru, Velocity, Program</a
-    >
     <div class="thru-line">
       <div class="label">Pass</div>
       <div
@@ -938,19 +970,24 @@
       <a class="octselect" data-action="${index}:zone_octave:2">+2</a>
       <a class="octselect" data-action="${index}:zone_octave:3">+3</a>
     </div>
+    <div class="oct-step" title="Octave shift of what you play, on a chords or bass zone of its chords too">
+      <a data-action="${index}:zone_octave_step:-1" title="An octave down">−</a>
+      <a class="oct-now" data-action="${index}:zone_octave:0" title="Octave shift of what you play, on a chords or bass zone of its chords too (click: back to 0)">0</a>
+      <a data-action="${index}:zone_octave_step:1" title="An octave up">+</a>
+    </div>
     <div
       class="action sustain_on"
       data-action="${index}:filters_sustain_on"
       title="Hold the sustain pedal down on the synth (CC 64) until you press this again"
     >
-      Pedal
+      <span class="pedal-plate">Pedal</span>
     </div>
     <div
       class="action play-hold"
       data-action="${index}:zone_arp_hold"
       title="Keep the arp playing after you let go of the keys"
     >
-      Hold Arp
+      Hold<span class="ph-arp">&nbsp;Arp</span>
     </div>
     <div class="swing-in-settings">
       <div class="label">Swing</div>

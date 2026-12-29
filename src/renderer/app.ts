@@ -16,6 +16,7 @@ import { labelForZone } from '../modules/viewcontroller/action-labels';
 import { updateSheetHistory } from '../modules/viewcontroller/editor-sheet';
 import { loadDevicePresets } from '../modules/device-presets';
 import { loadDrumMaps } from '../modules/drum-maps';
+import { lanesFrom, sharedLanes } from '../modules/zone/lane-setup';
 import { timeline, timelineClock, timelineTransport, timelineSection, timelineCountIn, timelineMeter } from '../modules/timeline';
 import { takeStore } from '../modules/take-store';
 import { initTakeFiles, loadSavedTakes, takesNeedSaving } from '../modules/take-files';
@@ -78,10 +79,28 @@ const channelOptions = (function (): string {
   return result;
 })();
 
+/**
+ * Whether a note comes from the keys you play rather than a drum machine's pad: on its input's
+ * set channel, or from an MPE keyboard (a channel per key). A kit's Learn then takes the note
+ * only; the keyboard's channel says nothing about the drum machine's
+ */
+function playedOnKeys(midi: MIDIInstance, portId: string, channel: number, drums: Zone): boolean {
+  const own = zones.list.filter((z) => z.inputPortId === portId);
+  if (own.some((z) => z.mpe !== MpeMode.OFF || z.inputChannel === null || z.inputChannel === channel)) return true;
+  const def = midi.selectedInputPorts[portId];
+  if (!def?.isSelected) return false;
+  if (def.allChannels || def.ch === channel) return true;
+  // an MPE zone on the global input takes every selected port: only the drum machine's own is no keyboard
+  if (!zones.list.some((z) => !z.inputPortId && z.mpe !== MpeMode.OFF)) return false;
+  const name = midi.knownPorts[portId]?.name;
+  return !name || name !== midi.knownPorts[drums.outputPortId ?? '']?.name;
+}
+
 function syncZoneInputPorts(midi: MIDIInstance): void {
   const claims = zoneInputClaims(zones.list);
   midi.zoneInputPorts = claims.ports;
   midi.zoneAllChannels = claims.allChannels;
+  midi.learningNote = () => zones.list.some((z) => z.midiLearnDrumSound !== null || z.midiLearnDrumLaneIndex !== null);
   midi.selectDevices(midi.deviceIdInClock);
   zones.selectedInputPorts = midi.selectedInputPorts;
 }
@@ -224,10 +243,16 @@ function createZone(midi: MIDIInstance, zoneData: any, freshId = false): Zone {
   // takes come with scene and zone files (never with localStorage or undo snapshots)
   const fromFile = Take.listFrom(zoneData.takes);
   if (fromFile.length || migrated.length) takeStore.merge(zone.id, [...migrated, ...fromFile]);
+  // the drum lanes' names, notes and channels, shared by the arrangements (put together from them in older scenes)
+  zone.laneSetup = Array.isArray(zoneData.lane_setup) ? lanesFrom(zoneData.lane_setup) : sharedLanes(zone.arrangements);
+  if (typeof zoneData.lane_kit?.id == 'string' && typeof zoneData.lane_kit?.name == 'string') {
+    zone.laneKit = { id: zoneData.lane_kit.id.slice(0, 200), name: zoneData.lane_kit.name.slice(0, 200) };
+  }
   zone.loadArrangement(zones.arrangementIndex || 0);
   // the cards' folds; scenes from before them open the panels of what is switched on
   zone.show_seq_panel = typeof zoneData.show_seq_panel === 'boolean' ? zoneData.show_seq_panel : zone.sequence.active;
   zone.show_arp_panel = typeof zoneData.show_arp_panel === 'boolean' ? zoneData.show_arp_panel : zone.arp_enabled;
+  zone.show_chords_panel = zoneData.show_chords_panel === true;
   zone.show_thru_panel = zoneData.show_thru_panel === true;
   return zone;
 }
@@ -650,13 +675,48 @@ document.addEventListener('DOMContentLoaded', function () {
       extBadge.textContent = select_in_clock.selectedOptions[0]?.text || 'External clock';
     }
   }
-  /** Start from any internal transport control: with Count-in on, the clock counts in first */
+  /**
+   * Start from any transport control: with Count-in on, the internal clock counts in first.
+   * An external clock's device gets the Start and leads (midi.startClock()).
+   */
   function startTransport(): void {
     timelineMeter(activeMeter());
+    if (midi.isExternalClock) {
+      if (!midi.startsClockSource) {
+        view.toast(`Press Start on ${esc(clockSourceName())}: it leads the clock (Setup → Start / Stop)`);
+        return;
+      }
+      midi.startClock();
+      return showStartSent();
+    }
     const ticks = metronomeSettings.countIn ? metronomeSettings.countInBars * barTicks(activeMeter()) : 0;
     resetMetronome();
     midi.startClock(ticks);
     if (midi.isCountingIn) showCountIn(-ticks);
+  }
+  function clockSourceName(): string {
+    return midi.knownPorts[midi.deviceIdInClock ?? '']?.name || 'the external clock';
+  }
+  /** Setup's Start / Stop switch: for an external clock only, each device has its own */
+  function showClockTransport(): void {
+    const external = midi.isExternalClock;
+    const box = DOM.get('#clockTransport') as HTMLInputElement;
+    box.disabled = !external;
+    box.checked = !external || midi.startsClockSource;
+    const field = DOM.get('#clockTransportField') as HTMLElement;
+    field.classList.toggle('disabled', !external);
+    field.title = external
+      ? `On: Start and Stop here start and stop ${clockSourceName()} too. Off: they aren't sent, press Start on the device (for devices that lose time when started over MIDI, such as a Bento)`
+      : 'For an external clock: whether Start and Stop here also start and stop its device';
+  }
+  /** Start sent to an external clock that hasn't begun yet: the Start button says Wait (a press cancels) */
+  function showStartSent(): void {
+    startClockButton.classList.toggle('start-sent', midi.isStartSent);
+  }
+  /** Start button, Space, the panels' Play and Mackie Play / Stop */
+  function stopTransport(): void {
+    midi.stopClock();
+    showStartSent();
   }
   let countingIn = false;
   /** The Start button counts the beats of the count-in (null: not counting in) */
@@ -669,6 +729,8 @@ document.addEventListener('DOMContentLoaded', function () {
   function updateBpmInput(): void {
     updateSetupSummary();
     setMetronomeClockExternal(midi.deviceIdInClock != MIDI.INTERNAL_PORT_ID);
+    showStartSent();
+    showClockTransport();
     if (midi.deviceIdInClock == MIDI.INTERNAL_PORT_ID) {
       DOM.addClass('.clocksettings', 'isInternal');
       DOM.removeClass('.clocksettings', 'isExternal');
@@ -1129,7 +1191,7 @@ document.addEventListener('DOMContentLoaded', function () {
   /** Mackie Rec's LED: lit while the selected zone records or overdubs its loop, flashing while it waits for a 1 */
   const recLed = (): number => {
     const zone = mackieSelectedZone !== null ? zones.list[mackieSelectedZone] : undefined;
-    const state = zone?.loopChip.state;
+    const state = zone?.loopState;
     return state === 'rec' ? 127 : state === 'wait' || state === 'closing' ? 1 : 0;
   };
   let lastRecLed = 0;
@@ -1170,7 +1232,13 @@ document.addEventListener('DOMContentLoaded', function () {
       if (!isMackiePort && msgtype === MIDI.MESSAGE.NOTE_ON && data[2] > 0) {
         const learning = zones.list.find((z) => z.midiLearnDrumSound !== null);
         if (learning) {
-          view.drumNoteLearned(learning, data[1]);
+          view.drumNoteLearned(learning, data[1], playedOnKeys(midi, sourcePortId, data[0] & 0x0f, learning) ? null : data[0] & 0x0f);
+          return;
+        }
+        // ... or a drum sequence's lane
+        const lanes = zones.list.find((z) => z.midiLearnDrumLaneIndex !== null);
+        if (lanes) {
+          view.laneLearned(lanes, data[1], playedOnKeys(midi, sourcePortId, data[0] & 0x0f, lanes) ? null : data[0] & 0x0f);
           return;
         }
       }
@@ -1206,13 +1274,11 @@ document.addEventListener('DOMContentLoaded', function () {
           data[2] > 0
         ) {
           const note = data[1];
-          // Transport (internal clock only)
-          if (midi.deviceIdInClock === MIDI.INTERNAL_PORT_ID) {
-            if (note === 94 && !midi.isClockRunning && !midi.isCountingIn) {
-              startTransport();
-            } else if (note === 93 && (midi.isClockRunning || midi.isCountingIn)) {
-              midi.stopClock();
-            }
+          // Transport; an external clock's device gets a Stop in any case: it may be playing without us
+          if (note === 94 && !midi.isClockRunning && !midi.isCountingIn && !midi.isStartSent) {
+            startTransport();
+          } else if (note === 93 && (midi.isClockRunning || midi.isCountingIn || midi.isExternalClock)) {
+            stopTransport();
           }
           // Channel strip (zones 0–7)
           const zoneIndex = note % 8;
@@ -1284,10 +1350,10 @@ document.addEventListener('DOMContentLoaded', function () {
             undoHistory.endGesture(JSON.stringify(zones));
           }, 700);
         }
-        const recording = zone.sequence.isLiveRecording || zone.sequence.isHotRecordingNotes;
+        const recording = zone.sequence.isLiveRecording || zone.sequence.isHotRecordingNotes || (zone.sequence.isDrumSequence && zone.sequence.hasSelection);
         if (recording && msgtype === MIDI.MESSAGE.NOTE_ON && data[2] > 0) {
           if (recordTakeTimer === null) {
-            const label = zone.sequence.isLiveRecording ? 'Live Recording' : 'Record Notes';
+            const label = zone.sequence.isDrumSequence ? 'Step Pitch' : zone.sequence.isLiveRecording ? 'Live Recording' : 'Record Notes';
             undoHistory.startGesture(JSON.stringify(zones), labelForZone(zone, index, label));
           } else {
             clearTimeout(recordTakeTimer);
@@ -1319,16 +1385,6 @@ document.addEventListener('DOMContentLoaded', function () {
                 ccInInput.classList.add('midi-learn-flash');
                 setTimeout(() => ccInInput.classList.remove('midi-learn-flash'), 300);
               }
-            }
-          });
-        } else if (resultMessage == 'updateDrumLaneNote') {
-          requestAnimationFrame(() => {
-            view.updateValuesForZone(index);
-            // Flash the input to show MIDI learn was successful
-            const input = document.querySelector(`#zone${index} input.midi-learn-active`) as HTMLInputElement;
-            if (input) {
-              input.classList.add('midi-learn-flash');
-              setTimeout(() => input.classList.remove('midi-learn-flash'), 300);
             }
           });
         }
@@ -1392,13 +1448,11 @@ document.addEventListener('DOMContentLoaded', function () {
       // after a count-in the first beats are already scheduled
       if (!countingIn) resetMetronome();
       showCountIn(null);
+      showStartSent();
       if (started) {
         zones.list.forEach((z) => z.started());
         startClockButton.classList.add('selected');
         DOM.addClass(document.body, 'running');
-        document.querySelectorAll('.zone.lanes-expanded').forEach((el) => {
-          el.classList.remove('lanes-expanded');
-        });
       } else {
         startClockButton.classList.remove('selected');
         DOM.removeClass(document.body, 'running');
@@ -1469,7 +1523,10 @@ document.addEventListener('DOMContentLoaded', function () {
           carryOverNoteHistory(previous, zones.list);
           // pedals no zone took over (zone gone, other output) let go
           previous.forEach((z) => z.releasePedal());
+          // building the zones anew empties the page for a moment, which scrolls it to the top
+          const top = window.scrollY;
           showScene();
+          window.scrollTo({ top, behavior: 'instant' });
           updateUndoRedoButtons();
         }
 
@@ -1550,8 +1607,38 @@ document.addEventListener('DOMContentLoaded', function () {
         // The "+ Add zone" link is re-rendered with the zones, so listen on the list
         DOM.get('#zones')!.addEventListener('click', (ev) => {
           const link = (ev.target as HTMLElement).closest<HTMLElement>('.addnewzone a');
-          if (link) createNewZone((['chords', 'bass', 'drums'] as const).find((p) => p === link.dataset.part));
+          if (!link) return;
+          if (!link.classList.contains('addzone-more')) return createNewZone();
+          ev.stopPropagation(); // the click would close the menu again
+          openAddMenu(link);
         });
+        /** The zones that follow another one, behind the chevron beside "+ Add zone" */
+        function openAddMenu(anchor: HTMLElement): void {
+          const wasOpen = anchor.classList.contains('contextMenuTrigger');
+          window.dispatchEvent(new CustomEvent('closeContextMenu'));
+          if (wasOpen) return;
+          const menu = DOM.get('#contextmenu') as HTMLElement;
+          menu.classList.remove('cc-presets-menu', 'takes-menu');
+          menu.innerHTML =
+            '<li class="heading">Follows another zone</li>' +
+            '<li data-part="chords" title="Plays chords to what another zone plays">Chords zone</li>' +
+            '<li data-part="bass" title="Plays a bass line to what another zone plays">Bass zone</li>' +
+            '<li data-part="drums" title="Plays drums on a drum machine to what another zone plays">Drums zone</li>';
+          menu.querySelectorAll<HTMLElement>('[data-part]').forEach((li) =>
+            li.addEventListener('click', (e) => {
+              e.stopPropagation();
+              window.dispatchEvent(new CustomEvent('closeContextMenu'));
+              createNewZone((['chords', 'bass', 'drums'] as const).find((p) => p === li.dataset.part));
+            })
+          );
+          menu.style.display = 'block';
+          anchor.classList.add('contextMenuTrigger');
+          const a = anchor.getBoundingClientRect();
+          const m = menu.getBoundingClientRect();
+          menu.style.left = `${Math.max(0, Math.min(a.left, window.innerWidth - m.width))}px`;
+          // under the chevron, or over it where there is no room
+          menu.style.top = `${a.bottom + m.height > window.innerHeight ? Math.max(0, a.top - m.height) : a.bottom}px`;
+        }
         DOM.get('#deleteallzones')!.addEventListener('click', async () => {
           await ipcRenderer
             .invoke(
@@ -1576,14 +1663,16 @@ document.addEventListener('DOMContentLoaded', function () {
         });
         startClockButton.addEventListener('click', () => {
           // transportHandler updates the button, zones and Mackie LEDs
-          if (midi.deviceIdInClock === MIDI.INTERNAL_PORT_ID) {
-            if (midi.isClockRunning || midi.isCountingIn) {
-              midi.stopClock();
-            } else {
-              startTransport();
-            }
+          if (midi.isClockRunning || midi.isCountingIn || midi.isStartSent) {
+            stopTransport();
+          } else {
+            startTransport();
           }
         });
+        midi.noClockHandler = () => {
+          showStartSent();
+          view.toast(`Not started: no clock from ${esc(clockSourceName())}`, { warning: true });
+        };
         let bpmDebounceTimer: ReturnType<typeof setTimeout> | null = null;
         const commitBpmGesture = (): void => {
           if (bpmDebounceTimer) { clearTimeout(bpmDebounceTimer); bpmDebounceTimer = null; }
@@ -1810,6 +1899,10 @@ document.addEventListener('DOMContentLoaded', function () {
     midi.selectDevices(inClockId);
     updateBpmInput();
     refreshPortLists();
+  });
+  DOM.on('#clockTransport', 'change', (ev) => {
+    midi.startsClockSource = (ev.target as HTMLInputElement).checked;
+    showClockTransport();
   });
   select_mackie.addEventListener('change', () => {
     const portId = (select_mackie.querySelector('option:checked') as HTMLOptionElement).value;

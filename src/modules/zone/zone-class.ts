@@ -34,6 +34,7 @@ import { NoteDisplay } from './note-display';
 import { NoteHistory, timeline, nowTick } from '../timeline';
 import { ChordRole, ChordSettings, ChordPlan, DEFAULT_CHORD_SETTINGS, chordSettingsFrom, rhythmFor, chordPlanFrom } from './chord-settings';
 import { DIV_TICKS, DivTick, PPQ, swingOffsetMs } from './seq-layer';
+import { LaneSetup, defaultLane, laneJSON, laneUsed, lanesAgree, sameLane, setupOf, LANE_COUNT } from './lane-setup';
 import { DrumKit, GM_KIT, copyKit, kitJSON, kitFrom } from './drum-kit';
 import {
   ParamLocks,
@@ -169,12 +170,18 @@ export class Zone {
   /** Cards: the Sequencer and Arp folds open (their panels shown, whether the feature is on or not) */
   show_seq_panel = false;
   show_arp_panel = false;
+  /** cards: a chords, bass or drums zone's panel (Style, Rhythm, the pads) is open */
+  show_chords_panel = false;
   /** cards: the Thru, Velocity, Program panel is open */
   show_thru_panel = false;
   devicePreset: { id: string; name: string } | null = null;
   /** A drums zone's kit (zone-global): the note and channel of each sound, and the kit file it came from */
   drumKit: DrumKit = copyKit(GM_KIT);
   drumMap: { id: string; name: string } | null = null;
+  /** The drum sequence's lanes on the device: name, note and channel, shared by the arrangements (lane-setup.ts) */
+  laneSetup: LaneSetup[] = Array.from({ length: LANE_COUNT }, (_, i) => defaultLane(i));
+  /** The kit file the lanes were set from ('lanes' for one channel per lane) */
+  laneKit: { id: string; name: string } | null = null;
   /** Armed by a kit row's Learn: the next note played on any input sets that sound's note */
   midiLearnDrumSound: number | null = null;
   /** drum hits sounding: sound → the note and channel they went out on (a kit edited meanwhile hangs nothing) */
@@ -192,6 +199,7 @@ export class Zone {
   pitchbend = true;
   euclid_hits = 5;
   euclid_length = 8;
+  /** Learn is on for a drum lane (its popup): the next note played sets the lane's note (and a pad's channel) */
   midiLearnDrumLaneIndex: number | null = null;
   /** Armed by the controller editor's Learn button: the next incoming CC is learned */
   midiLearnCC = false;
@@ -322,6 +330,10 @@ export class Zone {
   playTake: string | null = null;
   /** Where it plays from (run ticks): 0, or the bar line after it was switched on while running */
   takeAnchor = 0;
+  /** The take that played along until the loop took over: heard until the loop's first 1 */
+  private leavingTake: Take | null = null;
+  /** The loop switched off for a take: heard until that comes in (run ticks) */
+  private loopUntil: number | null = null;
   readonly takePlayer = new TakePlayer(this, true);
   /** Pitches the playing take sounds through the zone (their note-offs follow, also into a mute) */
   private takeSounding = new Set<number>();
@@ -373,6 +385,7 @@ export class Zone {
       show_cc: this.show_cc,
       show_seq_panel: this.show_seq_panel,
       show_arp_panel: this.show_arp_panel,
+      show_chords_panel: this.show_chords_panel,
       show_thru_panel: this.show_thru_panel,
       pgm_no: this.pgm_no,
       bank_msb: this.bank_msb,
@@ -382,6 +395,8 @@ export class Zone {
       cc_page: this.ccPage,
       ...(this.chords ? { chords: this.chords } : {}),
       ...(this.chords?.part === 'drums' ? { drum_kit: kitJSON(this.drumKit), drum_map: this.drumMap } : {}),
+      ...(this.laneSetup.some((s, i) => !sameLane(s, defaultLane(i))) || this.sequence.isDrumSequence ? { lane_setup: this.laneSetup.map(laneJSON) } : {}),
+      ...(this.laneKit ? { lane_kit: this.laneKit } : {}),
       ...(this.playTake ? { play_take: this.playTake } : {}),
       arrangements: this.arrangements
     };
@@ -484,6 +499,8 @@ export class Zone {
     this.loop = data.loop ? Take.from(data.loop) : null;
     if (this.loop) this.loop.start = 0;
     this.loopOn = data.loop_on !== false;
+    this.loopUntil = null;
+    this.leavingTake = null;
     this.loopMpe = data.loop_mpe !== false;
     this.chordsOn = data.chords_on !== false;
     this.chordSet = chordSettingsFrom(data.chord_set);
@@ -507,22 +524,73 @@ export class Zone {
     seq.drum_lanes = ((sd as any).drum_lanes || []).map((lane: any) =>
       lane ? DrumLane.from(lane, seq._length) : lane
     );
+    seq.ownLanes = (sd as any).own_lanes === true;
     this.sequence = seq;
+    this.applyLaneSetup();
     // Switched while playing: the new arrangement's locks start from the controllers' values
-    if (this.midi.isClockRunning && seq.active) this.paramLocks.start(seq.lockedAddresses());
+    if (this.midi.isClockRunning && seq.active) this.paramLocks.start(seq.lockTargets());
+  }
+
+  /** The shared lane setup into this arrangement's lanes, unless it keeps its own */
+  applyLaneSetup(): void {
+    if (this.sequence.ownLanes) return;
+    this.sequence.drum_lanes.forEach((lane, i) => lane && this.laneSetup[i] && Object.assign(lane, this.laneSetup[i]));
+  }
+
+  /** A lane's name, note or channel changed: for every arrangement, or only this one where it keeps its own */
+  setLane(i: number, change: Partial<LaneSetup>): void {
+    const lane = this.sequence.getDrumLane(i);
+    Object.assign(lane, change);
+    if (!this.sequence.ownLanes) this.laneSetup[i] = setupOf(lane);
+  }
+
+  /** A kit for the lanes: what it says about each (null: the lane stays) */
+  setLanes(lanes: (Partial<LaneSetup> | null)[]): void {
+    const seq = this.sequence;
+    lanes.forEach((l, i) => {
+      if (!l) return;
+      if (seq.ownLanes) Object.assign(seq.getDrumLane(i), l);
+      else Object.assign(this.laneSetup[i], l);
+    });
+    // an arrangement with lanes of its own joins the others once they are the same
+    if (seq.ownLanes && lanesAgree(seq.drum_lanes, this.laneSetup)) seq.ownLanes = false;
+    this.applyLaneSetup();
+  }
+
+  /**
+   * The lanes were replaced as a whole (pasted, made from a take): they become the shared
+   * setup when no other arrangement plays the lanes it has, else this arrangement keeps them as its
+   * own, so the others sound as before
+   */
+  adoptLanes(): void {
+    const seq = this.sequence;
+    if (!lanesAgree(seq.drum_lanes, this.laneSetup)) {
+      const others = this.arrangements.some(
+        (a, i) => i !== this.currentArrangementIndex && !!a?.sequence && !a.sequence.own_lanes && a.sequence.drum_lanes?.some(laneUsed)
+      );
+      if (others) {
+        seq.ownLanes = true;
+        return;
+      }
+      seq.drum_lanes.forEach((lane, i) => {
+        if (lane && laneUsed(lane)) this.laneSetup[i] = setupOf(lane);
+      });
+    }
+    seq.ownLanes = false;
+    this.applyLaneSetup();
   }
 
   /** The sequencer was switched on or off */
   sequenceActiveChanged(seq: Sequence, active: boolean): void {
     // Ignores sequences being built (arrangement load) and changes while stopped
     if (seq !== this.sequence || !this.midi.isClockRunning) return;
-    if (active) this.paramLocks.start(seq.lockedAddresses());
-    else this.paramLocks.stop(seq.lockedAddresses());
+    if (active) this.paramLocks.start(seq.lockTargets());
+    else this.paramLocks.stop(seq.lockTargets());
   }
 
   /** The step selection ended: while stopped, auditioned locks give way to the controllers' values */
   lockEditEnded(): void {
-    if (!this.midi.isClockRunning) this.paramLocks.stop(this.sequence.lockedAddresses());
+    if (!this.midi.isClockRunning) this.paramLocks.stop(this.sequence.lockTargets());
   }
 
   /**
@@ -543,7 +611,7 @@ export class Zone {
       commit: () => {
         const value = transmittedValue(copy);
         this.sequence.setLockOnSelected(address, value);
-        this.paramLocks.audition(real, value);
+        this.paramLocks.audition(real, value, this.sequence.selectedLockChannels());
         return [];
       }
     };
@@ -725,7 +793,10 @@ export class Zone {
     // A still-sounding note of the same pitch is released before it is struck again,
     // so its late note-off cannot cut the new note
     if (noteOn) {
-      if (this.ringOuts.size > 0) this.fireRingOut(msg[1]);
+      if (this.ringOuts.size > 0) {
+        this.fireRingOut(msg[1]);
+        this.fireRingOut(Note.laneRingKey(msg[0] & 0x0f, msg[1]));
+      }
       if (this.arp.lastStrumNotes.length > 0) {
         this.releaseSoundingArpPitch(msg[1], msg[0] & 0x0f, portId);
       }
@@ -735,8 +806,8 @@ export class Zone {
     // a drums zone's history is by sound (playDrum()), the lane's rows
     if (this.chords?.part === 'drums') {
       // nothing
-    } else if (noteOn) this.noteHistory.noteOn(msg[1], msg[2], live || this.takeLive, this.takeLive);
-    else if (status === MIDI.MESSAGE.NOTE_ON || status === MIDI.MESSAGE.NOTE_OFF) this.noteHistory.noteOff(msg[1]);
+    } else if (noteOn) this.noteHistory.noteOn(msg[1], msg[2], live || this.takeLive, this.takeLive, this.laneSending);
+    else if (status === MIDI.MESSAGE.NOTE_ON || status === MIDI.MESSAGE.NOTE_OFF) this.noteHistory.noteOff(msg[1], this.laneSending);
     if (!noteOn || this.ledTimer !== null) return;
     const body = document.body.classList;
     if (!body.contains('minimized') && !body.contains('track-view')) return;
@@ -794,7 +865,7 @@ export class Zone {
 
   /**
    * An incoming message (or a note from the sequencer/takes). Returns what the view
-   * must do: 'updateCC[:index]', 'midiLearn:index', 'lockCC' or 'updateDrumLaneNote'
+   * must do: 'updateCC[:index]', 'midiLearn:index', or 'lockCC'
    */
   handleMidi(
     message: number,
@@ -808,6 +879,28 @@ export class Zone {
     const slid = this.slideResult;
     this.slideResult = undefined;
     return result || slid;
+  }
+
+  /** The drum lane whose hit is going through handleMidi() (-1: none) */
+  private laneSending = -1;
+
+  /**
+   * A drum lane's hit or its end (message: note-on/off, pitch, velocity) on channel `ch`. It goes
+   * the way of every sequencer note, but is kept apart by its lane: lanes may share a pitch, each
+   * on its own channel (a Digitakt plays every track at C4)
+   */
+  playLaneNote(lane: number, ch: number, data: Uint8Array, timestamp?: number): void {
+    this.laneSending = lane;
+    try {
+      this.handleMidi(data[0] & 0xf0, data, true, timestamp, ch);
+    } finally {
+      this.laneSending = -1;
+    }
+  }
+
+  /** Where a sounding note is kept in seqActiveNotes: by pitch, a drum lane's by lane too unless it feeds the arp */
+  private laneSlot(pitch: number, feedsArp: boolean): number {
+    return this.laneSending < 0 || feedsArp ? pitch : (this.laneSending + 1) * 128 + pitch;
   }
 
   /** What playing the controllers from MPE slide needs the view to do (see handleMidi) */
@@ -881,20 +974,6 @@ export class Zone {
       switch (message) {
         case MIDI.MESSAGE.NOTE_OFF:
         case MIDI.MESSAGE.NOTE_ON:
-          // Handle drum lane MIDI learn - capture note number when input has focus
-          if (
-            message === MIDI.MESSAGE.NOTE_ON &&
-            data[2] > 0 &&
-            this.midiLearnDrumLaneIndex !== null &&
-            this.sequence.isDrumSequence
-          ) {
-            const lane = this.sequence.getDrumLane(this.midiLearnDrumLaneIndex);
-            if (lane) {
-              lane.note = data[1];
-              this.midiLearnDrumLaneIndex = null;
-              return 'updateDrumLaneNote';
-            }
-          }
           let key = data[1];
           const srcKey = key;
           // Vel% and Fixed Vel shape the strike; a note-off's (release) velocity, e.g. a
@@ -916,12 +995,14 @@ export class Zone {
                 velo = this.fixedvel_value || 127;
               }
               const outevent = new Uint8Array(data);
+              // a drum lane on a channel of its own plays beside a key you hold at its pitch
+              const onHeldChannel = this.laneSending < 0 || loopChannel === this.channel;
               if (message == MIDI.MESSAGE.NOTE_ON) {
                 this.convertNote2CC(key, velo);
                 // Don't let the sequencer retrigger a note the user is already
                 // holding live; their held note keeps sounding uninterrupted.
                 const heldByLiveInput =
-                  fromSequencer && this.midiActiveNotes[srcKey] != null;
+                  fromSequencer && this.midiActiveNotes[srcKey] != null && onHeldChannel;
                 const passThrough = !isArpActive && !heldByLiveInput;
                 // MPE pass-through keeps the key's channel unless a loop note plays on it
                 // (routeLive); notes the arp plays don't own it, so the arp drops their expression
@@ -959,7 +1040,8 @@ export class Zone {
                 // A still-open previous note in this slot (e.g. an overlapping
                 // sequencer step retriggering the same pitch) would otherwise be
                 // orphaned in activeNotes and drawn forever as a stuck ghost note.
-                const previousNote = activeNoteSlots[srcKey];
+                const slot = this.laneSlot(srcKey, isArpActive);
+                const previousNote = activeNoteSlots[slot];
                 if (previousNote) {
                   // Sounding on another channel (MPE Pass through: two loop notes of one
                   // pitch on member channels of their own), it ends here: the slot's later
@@ -974,7 +1056,7 @@ export class Zone {
                   }
                   this.removeNote(previousNote);
                 }
-                activeNoteSlots[srcKey] = playNote;
+                activeNoteSlots[slot] = playNote;
                 this.addNote(playNote);
                 if (fromMidiInput) {
                   if (velo > 0) this.recordTakeNote(key, velo, mpeMember ? mpeCh : -1);
@@ -993,15 +1075,18 @@ export class Zone {
                 const sourceActiveNotes = fromSequencer
                   ? this.seqActiveNotes
                   : this.midiActiveNotes;
-                const srcNote = sourceActiveNotes[srcKey];
+                let slot = this.laneSlot(srcKey, false);
+                // a drum lane's hit that fed the arp has the pitch's plain slot
+                if (!sourceActiveNotes[slot]) slot = srcKey;
+                const srcNote = sourceActiveNotes[slot];
                 // The sequencer defers to a note the user is holding live: it
                 // retires its own bookkeeping but never physically cuts it. A
                 // live key release always cuts the note regardless of what the
                 // sequencer is doing, since that's the user's direct action.
                 const heldByLiveInput =
-                  fromSequencer && this.midiActiveNotes[srcKey] != null;
+                  fromSequencer && this.midiActiveNotes[srcKey] != null && onHeldChannel;
                 if (srcNote) {
-                  sourceActiveNotes[srcKey] = null;
+                  sourceActiveNotes[slot] = null;
                   this.removeNote(srcNote);
                   if (!fromSequencer && this.sustain_state) this.pedalRinging.add(srcNote.number);
                   // Decided by whether the note-on went out, not by the current
@@ -1013,7 +1098,7 @@ export class Zone {
                     outevent[2] = velo;
                     this.sendOut(outevent, this.outputPortId);
                   }
-                } else {
+                } else if (this.laneSending < 0) {
                   this.removeNote(key);
                 }
                 if (!fromSequencer) {
@@ -1749,6 +1834,13 @@ export class Zone {
     this.renderConditionOutcomes();
   }
 
+  /** A drum lane's playhead moved out of turn (its length changed): shown anew */
+  clearLanePlayhead(lane: number): void {
+    if (!this.elements.isReady) return;
+    this.elements.sequencerDrumLanes[lane]?.forEach((e) => e.classList.remove('playhead'));
+    requestAnimationFrame(this._renderSequenceBound);
+  }
+
   /** Marks conditional steps that play (`cond-plays`) or skip (`cond-skips`) this cycle. */
   private renderConditionOutcomes(): void {
     if (!this.elements.isReady || !this.sequence.active) return;
@@ -1784,13 +1876,17 @@ export class Zone {
       const layer = this.looper.dubLayer(this.loop, elapsed, bar);
       // its own switch silences it, not mute (that's for what you play), as with the sequencer
       // a chords zone's switch silences its chord loop too
-      const silent = !this.loopOn || (this.chords !== null && !this.chordsOn);
+      // (a take playing along took over: the loop goes on until that comes in)
+      if (this.loopUntil !== null && (this.loopOn || !this.playTake || pos >= this.loopUntil)) this.loopUntil = null;
+      const silent = (!this.loopOn && this.loopUntil === null) || (this.chords !== null && !this.chordsOn);
       this.loopPlayer.clockLoop(elapsed, tickIntervalMs, this.loop, layer, this.looper.anchor, silent);
     }
-    // the take playing along: quiet while the loop plays (it took over: a loop from the take)
-    const take = this.playingTake;
+    // the take playing along: quiet while the loop plays (another arrangement's; switching the loop on
+    // ends it, but it goes on until the loop comes in)
+    const loopPlays = this.loop !== null && this.loopOn && elapsed >= this.looper.anchor;
+    if (this.leavingTake && (loopPlays || !this.loop || !this.loopOn)) this.leavingTake = null;
+    const take = this.playingTake ?? this.leavingTake;
     if (take) {
-      const loopPlays = this.loop !== null && this.loopOn && elapsed >= this.looper.anchor;
       this.takePlayer.clockTake(pos, tickIntervalMs, take, this.takeAnchor, loopPlays);
     } else if (this.takePlayer.busy) {
       this.takePlayer.release(true);
@@ -2229,7 +2325,7 @@ export class Zone {
     this.holdGestures();
     // A Continue after a clock dropout keeps the playhead and the locks it holds
     if (this.sequence.active && this.sequence.currentStepNumber < 0) {
-      this.paramLocks.start(this.sequence.lockedAddresses());
+      this.paramLocks.start(this.sequence.lockTargets());
     }
     if (!this.arp_enabled || this.passedThrough.size === 0) return;
     this.passedThrough.forEach((channel, n) => {
@@ -2274,7 +2370,7 @@ export class Zone {
     // Controllers go back to their own values once ringing notes have ended (a little
     // after the last note-off, whose timer is due at the same moment)
     const ringingMs = ringOut && this.ringOuts.size > 0 ? Math.max(0, this._ringOutUntil - performance.now()) + 20 : 0;
-    this.paramLocks.stop(this.sequence.lockedAddresses(), ringingMs);
+    this.paramLocks.stop(this.sequence.lockTargets(), ringingMs);
     // Released sequencer notes may have armed the strum grace timer, which would
     // cut the strum's ring-out early
     if (this._strumGraceTimer !== null) {
@@ -2437,15 +2533,45 @@ export class Zone {
     return takeStore.of(this.id).find((t) => t.id === this.playTake) ?? null;
   }
 
-  /** The take playing along (null: none); switched on while running, it comes in from its bar 1 at the next bar line */
+  /** The take that is heard along: none while this arrangement's loop plays instead */
+  get takeAlong(): Take | null {
+    return this.loop && this.loopOn ? null : this.playingTake;
+  }
+
+  /** The loop is switched (or made): the take playing along ends, once the loop comes in */
+  private endTakeAlong(): void {
+    // (a chords zone keeps its take for when it's a normal zone again)
+    if (!this.playTake || this.chords) return;
+    this.leavingTake = timeline.running && this.loopOn ? this.playingTake : null;
+    this.playTake = null;
+  }
+
+  /** The loop was made or replaced: it plays from its first 1 (`anchor`), instead of a take */
+  playNewLoop(loop: Take): void {
+    this.loop = loop;
+    this.loopOn = true;
+    this.loopMpe = true;
+    this.loopPlayer.release(true);
+    this.endTakeAlong();
+  }
+
+  /**
+   * The take playing along (null: none), instead of the loop, which is switched off; switched on
+   * while running, it comes in from its bar 1 at the next bar line (the loop goes on until then)
+   */
   setPlayTake(id: string | null): void {
     this.takePlayer.release(true);
+    this.leavingTake = null;
     this.playTake = id;
     this.takeAnchor = 0;
     if (id && timeline.running) {
       const bar = barTicks(timeline.meter);
       const inSection = nowTick() - timeline.sectionStart;
       this.takeAnchor = timeline.sectionStart + Math.ceil(inSection / bar - 1e-6) * bar;
+    }
+    if (id && !this.chords && this.loop && this.loopOn) {
+      this.loopOn = false;
+      if (timeline.running) this.loopUntil = this.takeAnchor;
     }
   }
 
@@ -2541,10 +2667,12 @@ export class Zone {
   /**
    * The loop's switch. Off: its sounding notes ring out. On while running: it starts over
    * from its bar 1 at the coming 1 (at once when switched on a bar line, as a waiting
-   * switch lands), silent until then
+   * switch lands), silent until then. A take playing along ends either way
    */
   setLoopOn(on: boolean): void {
     this.loopOn = on;
+    this.loopUntil = null;
+    this.endTakeAlong();
     if (!on) {
       this.loopPlayer.release(true);
     } else if (timeline.running) {
@@ -2627,16 +2755,9 @@ export class Zone {
     return timeline.running ? nowTick() - timeline.sectionStart : -1;
   }
 
-  /** The loop button (chip, Mackie Rec) at `ms` (performance.now(), for the double press) */
-  loopPress(ms: number): PressResult {
-    const result = this.looper.press(this.loopNow(), barTicks(timeline.meter), this.loop, ms, (to) =>
-      this.closeLoop(to, this.loopNow())
-    );
-    if (result.kind === 'cleared') {
-      this.loop = null;
-      this.loopPlayer.release(true);
-    }
-    return result;
+  /** A press that records: Loop without a loop, Dub, Mackie Rec */
+  loopPress(): PressResult {
+    return this.looper.press(this.loopNow(), barTicks(timeline.meter), this.loop, (to) => this.closeLoop(to, this.loopNow()));
   }
 
   /** Where a recording or overdub ends on the tick at `elapsed` (null: none ends) */
@@ -2650,12 +2771,9 @@ export class Zone {
     if (this.looper.mode === 'rec') {
       const loop = this.looper.closeRecording(to, bar, now);
       if (!loop) return { kind: 'empty' };
-      this.loopPlayer.release(true);
       // (no link yet: once its run's take is there, the window takes it on if it follows it)
       loop.origin = { at: takeStore.runAt, run: this.looper.anchor + timeline.sectionStart };
-      this.loop = loop;
-      this.loopOn = true;
-      this.loopMpe = true;
+      this.playNewLoop(loop);
       this.looper.lastRun = 'rec';
       return { kind: 'recorded', loop };
     }
@@ -2681,22 +2799,11 @@ export class Zone {
     return Math.max(bar, Looper.nearestOne(this.loopNow(), bar) - this.looper.from);
   }
 
-  /** The loop chip: what it says and how it looks */
-  get loopChip(): { label: string; state: 'off' | 'wait' | 'rec' | 'closing' } {
-    const bar = barTicks(timeline.meter);
-    const lp = this.looper;
-    const now = this.loopNow();
-    const bars = (ticks: number): string => `${Math.round((ticks / bar) * 10) / 10}`;
-    const word = lp.mode === 'dub' ? 'Dub' : 'Rec';
-    if (lp.mode !== 'idle') {
-      if (lp.from > now) return { label: word, state: 'wait' };
-      if (lp.to !== null) return { label: `${word} ${bars(lp.mode === 'dub' && this.loop ? this.loop.length : lp.to - lp.from)}`, state: 'closing' };
-      // recording: the length a press now makes (it counts for the nearest 1, at least a bar)
-      const length = lp.mode === 'dub' && this.loop ? this.loop.length : this.loopPressLength();
-      return { label: `${word} ${bars(length)}`, state: 'rec' };
-    }
-    // the recorder says what a press does: record a loop, or overdub the one there is
-    return { label: this.loop ? 'Dub' : 'Rec', state: 'off' };
+  /** The looper's state for its buttons: waiting for its 1, recording, waiting for its end */
+  get loopState(): 'off' | 'wait' | 'rec' | 'closing' {
+    if (this.looper.mode === 'idle') return 'off';
+    if (this.looper.from > this.loopNow()) return 'wait';
+    return this.looper.to !== null ? 'closing' : 'rec';
   }
 
   /** A key played into the zone, in its range: into inputHistory with the octave shift */
@@ -2784,7 +2891,7 @@ export class Zone {
     });
     this.passedThrough.clear();
     this.sequence.stopped();
-    this.paramLocks.stop(this.sequence.lockedAddresses());
+    this.paramLocks.stop(this.sequence.lockTargets());
     // the loop's pedal and wheels rest (a moment later: undo hands them to the new zone first)
     if (this.gestureRestTimer !== null) clearTimeout(this.gestureRestTimer);
     this.gestureRestTimer = setTimeout(() => {
@@ -2900,11 +3007,12 @@ export class Zone {
   /**
    * Sends `value` (as transmittedValue() returns it) for a controller without changing
    * the controller: its own value, a parameter lock or a step of a lock's slide.
+   * `channel`: a drum lane's own (its locks), otherwise the zone's
    */
-  sendTransmitted(ctrl: CCController, value: number): void {
-    const status = MIDI.MESSAGE.CONTROLLER + this.channel;
+  sendTransmitted(ctrl: CCController, value: number, channel = this.channel): void {
+    const status = MIDI.MESSAGE.CONTROLLER + channel;
     if (ctrl.type == CCControllerType.NRPN) {
-      this.sendNRPN(ctrl, Math.max(0, Math.min(16383, value)));
+      this.sendNRPN(ctrl, Math.max(0, Math.min(16383, value)), channel);
     } else if (isHiResCC(ctrl.type)) {
       const lsbBits = ctrl.lsb_bits ?? 7;
       value = Math.max(0, Math.min((1 << (7 + lsbBits)) - 1, value));
@@ -2922,7 +3030,7 @@ export class Zone {
       this.sendOut(Uint8Array.from([status, ctrl.number & 0x7f, value]), this.outputPortId);
     }
     const address = controllerAddress(ctrl);
-    if (address) this.paramLocks.noteTransmitted(address, value);
+    if (address) this.paramLocks.noteTransmitted(channel, address, value);
   }
 
   /**
@@ -2968,8 +3076,8 @@ export class Zone {
     return nrpnValue(ctrl);
   }
 
-  private sendNRPN(ctrl: CCController, value: number): void {
-    const status = MIDI.MESSAGE.CONTROLLER + this.channel;
+  private sendNRPN(ctrl: CCController, value: number, channel: number): void {
+    const status = MIDI.MESSAGE.CONTROLLER + channel;
     const lsbCC = ctrl.nrpn_data_lsb_cc;
     const lsbBits = lsbCC != null ? ctrl.nrpn_data_lsb_bits ?? 7 : 0;
     const send = (cc: number, v: number): void =>

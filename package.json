@@ -1,7 +1,7 @@
 {
   "name": "midi-zoner",
-  "version": "2.0.0",
-  "description": "Play multiple MIDI devices, channels and note ranges from one MIDI input source. Includes an arpeggiator with euclidian patterns and CC controllers.",
+  "version": "2.1.0",
+  "description": "Play multiple MIDI devices, channels and note ranges from one MIDI input source, with arpeggiators, step sequencers, a looper per zone, zones that play chords, bass and drums to your line, and CC controllers.",
   "main": "dist/main/main.js",
   "scripts": {
     "start": "npm run build:ts && electron .",
@@ -11,6 +11,7 @@
     "check:chords": "tsc && node scripts/chords-check.mjs --against scripts/chords-baseline.json",
     "check:loops": "tsc && node scripts/loop-window-check.cjs",
     "check:drums": "tsc && node scripts/drums-check.mjs",
+    "check:clock": "tsc && node scripts/clock-check.mjs",
     "check:app": "tsc && node scripts/app-check.mjs",
     "screenshots": "tsc && node scripts/screenshots.mjs",
     "icon": "node build/icon-gen.mjs && electron build/make-icon.cjs",
@@ -69,7 +70,7 @@
       "minimatch": "^11.0.10",
       "semver": "^7.8.6"
     },
-    "tar": "^8.1.1",
+    "tar": "^8.2.3",
     "cross-spawn": "^7.1.2",
     "http-cache-semantics": "^4.3.0"
   }

@@ -52,6 +52,11 @@ function requestToggle(zone: ZoneType, action: string): boolean {
   return waits;
 }
 
+/** A toggle that has nothing to switch any more (the loop was cleared) */
+function dropToggle(zone: ZoneType, action: string): void {
+  if (isPending(zone, action)) requestToggle(zone, action);
+}
+
 function isPending(zone: ZoneType, action: string): boolean {
   return pending.some((p) => p.zone === zone && p.action === action);
 }
@@ -122,6 +127,7 @@ function blink(): void {
 export {
   isQuantizable,
   requestToggle,
+  dropToggle,
   isPending,
   pendingOf,
   pendingList,

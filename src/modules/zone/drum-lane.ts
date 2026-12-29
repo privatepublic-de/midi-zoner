@@ -6,6 +6,8 @@ export class DrumLane {
   note = 36;
   enabled = true;
   solo = false;
+  /** 0–15, or -1: the zone's channel (drum machines with a channel per track) */
+  channel = -1;
   length = 16;
   label = '';
   // Playback state, not saved
@@ -16,6 +18,11 @@ export class DrumLane {
   previousStepPlayed = false;
   conditionResults: [number, boolean][] = [];
 
+  /** The note a step plays: the lane's, moved by the step's pitch */
+  pitchOf(step: SeqStep): number {
+    return Math.max(0, Math.min(127, this.note + step.pitch));
+  }
+
   toJSON(): DrumLaneJSON {
     return {
       steps: this.steps,
@@ -23,7 +30,8 @@ export class DrumLane {
       enabled: this.enabled,
       solo: this.solo,
       length: this.length,
-      label: this.label
+      label: this.label,
+      ...(this.channel >= 0 ? { channel: this.channel + 1 } : {})
     };
   }
 
@@ -40,6 +48,7 @@ export class DrumLane {
     lane.solo = data.solo ?? lane.solo;
     lane.length = data.length ?? defaultLength;
     lane.label = data.label ?? '';
+    if (Number.isInteger(data.channel) && data.channel >= 1 && data.channel <= 16) lane.channel = data.channel - 1;
     if (playing) {
       lane.currentStep = playing.currentStep;
       lane.previousStep = playing.previousStep;

@@ -1,17 +1,25 @@
 import { Note } from '../zone/note';
 import { SeqStep } from '../zone/seq-step';
+import { DrumLane } from '../zone/drum-lane';
 
 /**
  * Puts a step's properties on a step cell or piano roll note for the CSS to draw:
  * `--velo` velocity, `data-chance` chance < 100%, `data-cond` a play condition,
  * `--rc` / `--rc-pitch` ratchet ticks, `data-locks` parameter locks (`only` without
- * notes). Sets a tooltip listing them.
+ * notes), a drum step's (`lane` given) `data-pitch`. Sets a tooltip listing them.
  */
-export function showStepProperties(el: HTMLElement, step: SeqStep | null): void {
+export function showStepProperties(el: HTMLElement, step: SeqStep | null, lane?: DrumLane): void {
   const notes = step?.notesArray ?? [];
   const locks = step?.locks.length ?? 0;
   if (locks > 0) el.dataset.locks = notes.length === 0 ? 'only' : '';
   else delete el.dataset.locks;
+  if (lane) {
+    const text = notes.length && step!.pitch ? pitchLabel(step!.pitch) : '';
+    const mark = el.querySelector('.pitch-mark');
+    if (mark && mark.textContent !== text) mark.textContent = text;
+    if (text) el.dataset.pitch = '';
+    else delete el.dataset.pitch;
+  }
   if (!step || notes.length === 0) {
     el.style.removeProperty('--velo');
     el.style.removeProperty('--rc');
@@ -41,10 +49,15 @@ export function showStepProperties(el: HTMLElement, step: SeqStep | null): void 
   if (step.condition > 0) el.dataset.cond = '';
   else delete el.dataset.cond;
   el.title = [
-    notes.map((n) => Note.display(n.number)).join(' '),
+    lane ? Note.display(lane.pitchOf(step)) + (step.pitch ? ` (${pitchLabel(step.pitch)})` : '') : notes.map((n) => Note.display(n.number)).join(' '),
     velocityLabel(velo),
     ...stepDetails(step)
   ].join(', ');
+}
+
+/** A step's semitones from its lane's note: +3, −12, 0 */
+export function pitchLabel(pitch: number): string {
+  return pitch > 0 ? `+${pitch}` : pitch < 0 ? `−${-pitch}` : '0';
 }
 
 export function velocityLabel(velo: number): string {

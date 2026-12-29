@@ -207,7 +207,6 @@ let lastPointer: { x: number; y: number } | null = null;
 let overlayEl: HTMLElement;
 let deleteBtn: HTMLButtonElement;
 let boxEl: HTMLElement;
-let stepsHostEl: HTMLElement; // .pr-steps
 let stepsSeqEl: HTMLElement; // its .seq, which holds the zone's step editor while open
 let hostedInfo: { el: HTMLElement; parent: HTMLElement; next: Node | null } | null = null;
 let redrawPending = false;
@@ -340,7 +339,6 @@ function mirrorStepState(zone: ZoneType): void {
   const selected = zone.sequence.hasSelection;
   stepsSeqEl.classList.toggle('has-selection', selected);
   stepsSeqEl.classList.toggle('multi-selection', zone.sequence.selectedStepNumbers.size > 1);
-  if (stepsHostEl.hidden === selected) stepsHostEl.hidden = !selected;
 }
 
 function clearSelection(): void {
@@ -901,7 +899,6 @@ function close(): void {
   clearSelection();
   releaseStepInfo();
   if (activeCtx) activeCtx.zone.elements.stepInfoHost = null;
-  stepsHostEl.hidden = true;
   if (activeCtx) {
     // Idempotent safety net: also ends an in-flight velocity-bar (potDragHandler)
     // gesture if the popup is closed mid-drag, so undo-history never stays wedged open.
@@ -955,8 +952,7 @@ export function initPianoRoll(): void {
   stepHeaderEl = overlayEl.querySelector('.pr-step-numbers') as HTMLElement;
   velocityScrollEl = overlayEl.querySelector('.pr-velocity-scroll-inner') as HTMLElement;
   velocityLaneEl = overlayEl.querySelector('.pr-velocity-lane') as HTMLElement;
-  stepsHostEl = overlayEl.querySelector('.pr-steps') as HTMLElement;
-  stepsSeqEl = stepsHostEl.querySelector('.seq') as HTMLElement;
+  stepsSeqEl = overlayEl.querySelector('.pr-steps > .seq') as HTMLElement;
   boxEl = document.createElement('div');
   boxEl.className = 'pr-box';
   gridEl.appendChild(boxEl);

@@ -47,8 +47,9 @@ export class NumberInputController {
       ) {
         this.elValueBtnAttachedInput.value = String(nv);
         this.elValueBtnAttachedInput.dispatchEvent(new CustomEvent('input'));
-        // a step is a committed value, as with the arrow keys (program fields send on it)
-        this.elValueBtnAttachedInput.dispatchEvent(new Event('change'));
+        // a step is a committed value, as with the arrow keys (program fields send on it);
+        // it bubbles like a real one: the drum kit's fields are heard on the document
+        this.elValueBtnAttachedInput.dispatchEvent(new Event('change', { bubbles: true }));
       }
       this.elValueBtnAttachedInput.focus({ preventScroll: true });
     }
