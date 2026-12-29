@@ -1244,50 +1244,40 @@ body.minimized .transport .ext-badge {
   display: none;
 }
 
-/* "+ Add  Zone | Chords zone | Bass zone": one segmented control (Nov 22, the user's pick from
-   mocks; was "+ Add zone" with a sentence under it); chords and bass once a zone can be followed */
+/* "+ Add zone ⌄": a quiet line of text, no frame (Dec 29, the user: a segmented control of Zone,
+   Chords, Bass and Drums zone took too much attention for what is rarely used); the chevron opens a
+   menu with the zones that follow another one */
 .zone.addnewzone .addzone {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 8px 0 0 4px;
+  padding: 6px 0 0;
   font-size: var(--fs-md);
-}
-.zone.addnewzone .addzone-lbl {
-  color: var(--slate-dim);
-}
-.zone.addnewzone .addzone-seg {
-  display: flex;
   a {
     box-sizing: border-box;
     display: flex;
     align-items: center;
-    /* a ghost (Nov 22, the user's pick from mocks: raised, it caught the eye while working
-       on the zones): no fill, dim text, a faint frame; raised on hover */
     height: 24px;
-    padding: 0 10px;
-    background-color: transparent;
-    border: 1px solid color-mix(in srgb, var(--slate-line) 70%, transparent);
-    box-shadow: none; /* .action's inset line doubled the frame */
+    padding: 0 6px;
+    border-radius: var(--radius);
+    background: none;
+    box-shadow: none;
     color: var(--slate-dim);
+    opacity: 0.75;
     white-space: nowrap;
     cursor: pointer;
   }
-  a + a {
-    border-left: none;
+  .addzone-more {
+    justify-content: center;
+    width: 22px;
+    padding: 0;
+    .material-icons { font-size: 16px; }
   }
-  a:first-child {
-    border-radius: var(--radius) 0 0 var(--radius);
-  }
-  a:last-child {
-    border-radius: 0 var(--radius) var(--radius) 0;
-  }
-  a:only-child {
-    border-radius: var(--radius);
-  }
-  a:hover {
+  a:hover,
+  .contextMenuTrigger {
     background-color: var(--slate-raise);
     color: var(--text-base-color);
+    opacity: 1;
+    outline: none;
   }
 }
 

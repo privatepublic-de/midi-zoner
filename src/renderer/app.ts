@@ -1607,8 +1607,38 @@ document.addEventListener('DOMContentLoaded', function () {
         // The "+ Add zone" link is re-rendered with the zones, so listen on the list
         DOM.get('#zones')!.addEventListener('click', (ev) => {
           const link = (ev.target as HTMLElement).closest<HTMLElement>('.addnewzone a');
-          if (link) createNewZone((['chords', 'bass', 'drums'] as const).find((p) => p === link.dataset.part));
+          if (!link) return;
+          if (!link.classList.contains('addzone-more')) return createNewZone();
+          ev.stopPropagation(); // the click would close the menu again
+          openAddMenu(link);
         });
+        /** The zones that follow another one, behind the chevron beside "+ Add zone" */
+        function openAddMenu(anchor: HTMLElement): void {
+          const wasOpen = anchor.classList.contains('contextMenuTrigger');
+          window.dispatchEvent(new CustomEvent('closeContextMenu'));
+          if (wasOpen) return;
+          const menu = DOM.get('#contextmenu') as HTMLElement;
+          menu.classList.remove('cc-presets-menu', 'takes-menu');
+          menu.innerHTML =
+            '<li class="heading">Follows another zone</li>' +
+            '<li data-part="chords" title="Plays chords to what another zone plays">Chords zone</li>' +
+            '<li data-part="bass" title="Plays a bass line to what another zone plays">Bass zone</li>' +
+            '<li data-part="drums" title="Plays drums on a drum machine to what another zone plays">Drums zone</li>';
+          menu.querySelectorAll<HTMLElement>('[data-part]').forEach((li) =>
+            li.addEventListener('click', (e) => {
+              e.stopPropagation();
+              window.dispatchEvent(new CustomEvent('closeContextMenu'));
+              createNewZone((['chords', 'bass', 'drums'] as const).find((p) => p === li.dataset.part));
+            })
+          );
+          menu.style.display = 'block';
+          anchor.classList.add('contextMenuTrigger');
+          const a = anchor.getBoundingClientRect();
+          const m = menu.getBoundingClientRect();
+          menu.style.left = `${Math.max(0, Math.min(a.left, window.innerWidth - m.width))}px`;
+          // under the chevron, or over it where there is no room
+          menu.style.top = `${a.bottom + m.height > window.innerHeight ? Math.max(0, a.top - m.height) : a.bottom}px`;
+        }
         DOM.get('#deleteallzones')!.addEventListener('click', async () => {
           await ipcRenderer
             .invoke(

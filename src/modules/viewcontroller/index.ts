@@ -1093,15 +1093,13 @@ function addPlaceholder(): void {
     'beforeend',
     '<div class="zone addnewzone">' +
       (zones.list.length
-        ? // one segmented control; chords, bass and drums once there is a zone to follow
-          '<div class="addzone"><span class="addzone-lbl">+ Add</span><div class="addzone-seg">' +
-          '<a class="action" title="Add a zone">Zone</a>' +
+        ? // one quiet line; chords, bass and drums zones (rarely added) behind its chevron, once
+          // there is a zone to follow
+          '<div class="addzone"><a class="action" title="Add a zone">+ Add zone</a>' +
           (zones.list.some((z) => !z.chords)
-            ? '<a class="action" data-part="chords" title="Add a zone that plays chords to what another zone plays">Chords zone</a>' +
-              '<a class="action" data-part="bass" title="Add a zone that plays a bass line to what another zone plays">Bass zone</a>' +
-              '<a class="action" data-part="drums" title="Add a zone that plays drums on a drum machine to what another zone plays">Drums zone</a>'
+            ? '<a class="addzone-more" title="Add a zone that follows another one: chords, bass or drums"><i class="material-icons">expand_more</i></a>'
             : '') +
-          '</div></div>'
+          '</div>'
         : // an empty scene: the one thing to do, with a line on what a zone is
           '<a class="action" title="Add a zone">+ Add zone</a>') +
       '<p class="addzone-hint">A zone sends one key range of your keyboard to one MIDI output, with its own arpeggiator, sequencer and controls.</p></div>'
