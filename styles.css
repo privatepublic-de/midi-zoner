@@ -7054,19 +7054,32 @@ body.track-view:not(.minimized) {
     background-color: var(--slate-bg);
     box-shadow: 0 0 0 var(--track-gap) var(--slate-bg);
   }
+  /* the selected track opened below: one card made like it, the zone's band behind the tabs, and
+     the same amber frame, so the two read as one (Dec 29, the user's pick from mocks). Folded, the
+     frame closes round the tabs */
   #trackDock::before {
     content: '';
     position: absolute;
-    inset: calc(var(--dock-bar-h) + 6px) 0 0 0;
+    inset: 0;
     z-index: -1;
-    border: 1px solid var(--slate-edge);
-    border-top-color: var(--slate-edge-top);
     border-radius: var(--radius-lg);
-    background-color: var(--zone-surface);
+    background:
+      linear-gradient(
+          color-mix(in srgb, var(--zone-color) 20%, transparent),
+          color-mix(in srgb, var(--zone-color) 10%, transparent)
+        )
+        top / 100% calc(var(--dock-bar-h) + 6px) no-repeat,
+      var(--zone-surface);
     box-shadow: 0 2px 8px rgba(0, 0, 0, 0.5);
   }
-  &.dock-closed #trackDock::before {
-    display: none;
+  #trackDock::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    z-index: 5;
+    pointer-events: none;
+    border-radius: var(--radius-lg);
+    box-shadow: inset 0 0 0 2px var(--select);
   }
   &.no-tracks #trackDock {
     display: none;
@@ -7112,19 +7125,24 @@ body.track-view:not(.minimized) {
   #trackDock .td-bar {
     display: flex;
     align-items: center;
-    justify-self: start;
-    gap: 2px;
+    gap: 4px;
     box-sizing: border-box;
-    padding: 2px;
-    background-color: var(--slate-inset);
-    border: 1px solid color-mix(in srgb, var(--zone-color) 55%, var(--slate-line));
-    border-radius: var(--radius-lg);
+    /* in the middle of the band (6px higher than the bar's row while open) */
+    padding: 6px 44px 0 20px;
     font-size: var(--fs-md);
   }
+  &.dock-closed #trackDock .td-bar {
+    padding-top: 0;
+  }
   #trackDock .td-name {
+    /* as the track's own name box */
+    box-sizing: border-box;
+    min-width: 115px;
     max-width: 200px;
-    margin-right: 6px;
-    padding: 1px 8px;
+    height: 22px;
+    line-height: 22px;
+    margin-right: 10px;
+    padding: 0 8px;
     overflow: hidden;
     white-space: nowrap;
     text-overflow: ellipsis;
@@ -7132,10 +7150,16 @@ body.track-view:not(.minimized) {
     background-color: var(--zone-color);
     color: var(--on-text);
     font-weight: 600;
+    cursor: pointer;
+  }
+  #trackDock .td-name:hover {
+    background-color: color-mix(in srgb, var(--zone-color) 85%, #fff);
   }
   #trackDock .td-tab {
-    padding: 2px 10px;
-    border: 1px solid transparent;
+    box-sizing: border-box;
+    height: 22px;
+    line-height: 22px;
+    padding: 0 10px;
     border-radius: var(--radius);
     color: var(--slate-dim);
     cursor: pointer;
@@ -7147,18 +7171,17 @@ body.track-view:not(.minimized) {
   #trackDock .td-tab.off:not(.active) {
     opacity: 0.5;
   }
-  /* as the active arrangement */
+  /* the quiet chosen look: amber is the frame, the selected track */
   #trackDock .td-tab.active {
-    background-color: var(--slate-raise);
-    border-color: var(--select);
+    background-color: var(--slate-line);
     color: var(--text-base-color);
     font-weight: 600;
   }
   /* as tall as the tabs and level with them, the chevron in its middle */
   #trackDock .td-collapse {
     position: absolute;
-    top: calc((var(--dock-bar-h) - 22px) / 2);
-    right: 0;
+    top: calc((var(--dock-bar-h) + 6px - 22px) / 2);
+    right: 8px;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -7168,6 +7191,9 @@ body.track-view:not(.minimized) {
     height: 22px;
     margin: 0;
     padding: 0;
+  }
+  &.dock-closed #trackDock .td-collapse {
+    top: calc((var(--dock-bar-h) - 22px) / 2);
   }
   &.dock-closed #trackDock .td-collapse .material-icons {
     transform: rotate(180deg);
@@ -7330,13 +7356,14 @@ body.track-view:not(.minimized) {
   /* the selected track's block, placed in the dock */
   #zones > .zone.track-selected > :is(.seq, .arp-settings-block, .chords-block, .ccpots, .settings, .rangeholder) {
     position: fixed;
-    left: calc(var(--track-gap) + 1px);
-    right: calc(var(--track-gap) + 1px);
+    /* inside the dock's frame (2px) */
+    left: calc(var(--track-gap) + 2px);
+    right: calc(var(--track-gap) + 2px);
     z-index: 3;
     margin: 0;
   }
   #zones > .zone.track-selected > :is(.seq, .arp-settings-block, .chords-block, .ccpots) {
-    bottom: calc(var(--track-gap) + 1px);
+    bottom: calc(var(--track-gap) + 2px);
     height: calc(var(--dock-h) - var(--track-gap) - var(--dock-bar-h) - 6px - 2px);
     box-sizing: border-box;
     overflow: auto;

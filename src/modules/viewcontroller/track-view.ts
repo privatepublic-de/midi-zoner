@@ -445,6 +445,18 @@ function zoneIndexOf(el: Element | null): number {
 // ---------------------------------------------------------------------------
 // Dock
 
+/** Scrolls the selected track to the middle between the ruler and the dock, unless all of it shows there */
+function showSelectedTrack(): void {
+  const track = getZones()[selected]?.elements.zoneElement?.getBoundingClientRect();
+  if (!track) return;
+  const top = document.getElementById('trackRuler')!.getBoundingClientRect().bottom;
+  const bottom = document.querySelector('#trackDock .td-resize')!.getBoundingClientRect().top;
+  if (track.top >= top && track.bottom <= bottom) return;
+  // one higher than the room between them: from its top
+  const y = Math.max(top, (top + bottom - track.height) / 2);
+  window.scrollBy({ top: track.top - y, behavior: 'smooth' });
+}
+
 function updateDock(zones: Zone[]): void {
   const dock = document.getElementById('trackDock')!;
   document.body.classList.toggle('no-tracks', zones.length === 0);
@@ -3121,6 +3133,7 @@ function initTrackView(
     t.addEventListener('click', () => setTab((t as HTMLElement).dataset['tab'] as DockTab));
   });
   dock.querySelector('.td-collapse')!.addEventListener('click', () => setDockOpen(!dockOpen));
+  dock.querySelector('.td-name')!.addEventListener('click', showSelectedTrack);
   const bar = dock.querySelector('.td-bar')!;
   bar.addEventListener('dblclick', (e) => {
     if (e.target === bar) setDockOpen(!dockOpen);
