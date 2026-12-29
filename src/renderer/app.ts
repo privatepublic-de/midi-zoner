@@ -1453,9 +1453,6 @@ document.addEventListener('DOMContentLoaded', function () {
         zones.list.forEach((z) => z.started());
         startClockButton.classList.add('selected');
         DOM.addClass(document.body, 'running');
-        document.querySelectorAll('.zone.lanes-expanded').forEach((el) => {
-          el.classList.remove('lanes-expanded');
-        });
       } else {
         startClockButton.classList.remove('selected');
         DOM.removeClass(document.body, 'running');
@@ -1526,7 +1523,10 @@ document.addEventListener('DOMContentLoaded', function () {
           carryOverNoteHistory(previous, zones.list);
           // pedals no zone took over (zone gone, other output) let go
           previous.forEach((z) => z.releasePedal());
+          // building the zones anew empties the page for a moment, which scrolls it to the top
+          const top = window.scrollY;
           showScene();
+          window.scrollTo({ top, behavior: 'instant' });
           updateUndoRedoButtons();
         }
 

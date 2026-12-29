@@ -784,6 +784,35 @@ export class Sequence {
     return this.drum_lanes.filter((l) => l != null && l.solo).length;
   }
 
+  /**
+   * A lane's length; while running it goes on where it would be had it had this length all along,
+   * so it doesn't drift against the other lanes (and changing it back brings it back)
+   */
+  setLaneLength(laneIndex: number, length: number): void {
+    const lane = this.getDrumLane(laneIndex);
+    if (length === lane.length) return;
+    if (lane.currentStep >= 0) {
+      const steps = lane.cycleCount * lane.length + lane.currentStep;
+      lane.cycleCount = Math.floor(steps / length);
+      lane.currentStep = steps - lane.cycleCount * length;
+      lane.previousStep = -1;
+      lane.isFirstCycle = lane.cycleCount < 1;
+      lane.conditionResults = [];
+      this.zone.clearLanePlayhead(laneIndex);
+    }
+    lane.length = length;
+  }
+
+  /** Moves a lane's steps by `by`, round within its length (steps past it stay) */
+  shiftLane(laneIndex: number, by: number): void {
+    const lane = this.getDrumLane(laneIndex);
+    const n = lane.length;
+    lane.steps = [
+      ...Array.from({ length: n }, (_, i) => lane.steps[(((i - by) % n) + n) % n] ?? null),
+      ...lane.steps.slice(n)
+    ];
+  }
+
   fillDrumLaneEuclidean(laneIndex: number, hits: number, offset = 0): void {
     const lane = this.getDrumLane(laneIndex);
     const length = lane.length;

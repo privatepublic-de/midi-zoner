@@ -7,6 +7,7 @@ import { SeqStepJSON } from '../../zone/interfaces';
 import { ActionContext, ActionHelpers, ActionMap } from '../types';
 import { openPianoRoll } from '../piano-roll';
 import { LANE_LABEL_MAX } from '../../zone/lane-setup';
+import { syncLanePopup, toggleLanePopup } from '../lane-popup';
 import { applyLaneKit, laneKitFile, showLaneKit } from '../lane-kit';
 
 /** Parse a number field, clamped to [min, max]; empty or invalid input keeps `current`. */
@@ -146,18 +147,19 @@ export function createSeqActions(
       const laneNo = parseInt(actionParam1);
       zone.setLane(laneNo, { label: (element as HTMLInputElement).value.slice(0, LANE_LABEL_MAX) });
       showLaneKit(zone);
+      syncLanePopup(zone);
     },
-    seq_toggle_lanes_expand: () => {
-      document.getElementById(`zone${zoneindex}`)?.classList.toggle('lanes-expanded');
+    seq_lane_open: () => {
+      toggleLanePopup(zone, parseInt(actionParam1));
+    },
+    seq_drumlane_learn: () => {
+      const laneNo = parseInt(actionParam1);
+      zone.midiLearnDrumLaneIndex = zone.midiLearnDrumLaneIndex === laneNo ? null : laneNo;
+      syncLanePopup(zone);
     },
     seq_drum_lane_steps: () => {
       const laneNo = parseInt(actionParam1);
-      const lane = sequence.getDrumLane(laneNo);
-      const v = clampedInput(element, 1, Sequence.MAX_STEPS_DRUMS, lane.length);
-      lane.length = v;
-      lane.currentStep = -1;
-      lane.previousStep = -1;
-      lane.previousStepPlayed = false;
+      sequence.setLaneLength(laneNo, clampedInput(element, 1, Sequence.MAX_STEPS_DRUMS, sequence.getDrumLane(laneNo).length));
       updateValuesForZone(zoneindex);
     },
     seq_drumstep_select: () => {
@@ -182,41 +184,8 @@ export function createSeqActions(
       dl.solo = !dl.solo;
       updateValuesForZone(zoneindex);
     },
-    seq_toggle_lane_euclid: () => {
-      const laneNo = parseInt(actionParam1);
-      const laneEl = zone.elements.get(`.lane${laneNo}`);
-      const eucPanel = zone.elements.get(`.lane${laneNo} .euc-panel`) as HTMLElement | null;
-      if (!eucPanel || !laneEl) return;
-      const isOpen = eucPanel.style.display === 'flex';
-      if (isOpen) {
-        eucPanel.style.display = 'none';
-        laneEl.classList.remove('euc-open');
-      } else {
-        document.querySelectorAll('.euc-panel').forEach((p) => {
-          (p as HTMLElement).style.display = 'none';
-          p.closest('.drum-lane')?.classList.remove('euc-open');
-        });
-        const hitsInput = eucPanel.querySelector('.euc-hits') as HTMLInputElement | null;
-        if (hitsInput) {
-          const laneLen = sequence.getDrumLane(laneNo).length;
-          hitsInput.max = String(laneLen);
-          setRangeValue(hitsInput, Math.min(parseInt(hitsInput.value), laneLen));
-          const valDisplay = eucPanel.querySelector('.euc-val') as HTMLElement | null;
-          if (valDisplay) valDisplay.textContent = hitsInput.value;
-        }
-        eucPanel.style.display = 'flex';
-        laneEl.classList.add('euc-open');
-      }
-    },
     seq_euclid_lane: () => {
-      const laneNo = parseInt(actionParam1);
-      const hitsInput = zone.elements.get(
-        `.lane${laneNo} .euc-hits`
-      ) as HTMLInputElement | null;
-      const hits = hitsInput ? parseInt(hitsInput.value) : 4;
-      const valDisplay = zone.elements.get(`.lane${laneNo} .euc-val`) as HTMLElement | null;
-      if (valDisplay) valDisplay.textContent = String(hits);
-      sequence.fillDrumLaneEuclidean(laneNo, hits);
+      sequence.fillDrumLaneEuclidean(parseInt(actionParam1), parseInt((element as HTMLInputElement).value));
       updateValuesForZone(zoneindex);
     },
     seq_copy_lane: () => {
@@ -883,20 +852,8 @@ export function createSeqActions(
       );
     },
     seq_drumlane_move: () => {
-      const laneIndex = parseInt(actionParam1);
-      const direction = parseInt(actionParam2);
-      const lane = sequence.getDrumLane(laneIndex);
-      const length = lane.length;
-      const newSteps: (SeqStep | null)[] = new Array(length).fill(null);
-      
-      for (let i = 0; i < length; i++) {
-        const srcIndex = (i - direction + length) % length;
-        newSteps[i] = lane.steps[srcIndex];
-      }
-      
-      lane.steps = newSteps;
+      sequence.shiftLane(parseInt(actionParam1), parseInt(actionParam2));
       sequence.clearSelection();
-      toast('Lane shifted');
       updateValuesForZone(zoneindex);
     }
   };

@@ -199,7 +199,7 @@ export class Zone {
   pitchbend = true;
   euclid_hits = 5;
   euclid_length = 8;
-  /** A drum lane's Note field is focused: the next note played sets the lane's note (and a pad's channel) */
+  /** Learn is on for a drum lane (its popup): the next note played sets the lane's note (and a pad's channel) */
   midiLearnDrumLaneIndex: number | null = null;
   /** Armed by the controller editor's Learn button: the next incoming CC is learned */
   midiLearnCC = false;
@@ -1832,6 +1832,13 @@ export class Zone {
       }
     }
     this.renderConditionOutcomes();
+  }
+
+  /** A drum lane's playhead moved out of turn (its length changed): shown anew */
+  clearLanePlayhead(lane: number): void {
+    if (!this.elements.isReady) return;
+    this.elements.sequencerDrumLanes[lane]?.forEach((e) => e.classList.remove('playhead'));
+    requestAnimationFrame(this._renderSequenceBound);
   }
 
   /** Marks conditional steps that play (`cond-plays`) or skip (`cond-skips`) this cycle. */

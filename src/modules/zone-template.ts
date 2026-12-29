@@ -4,6 +4,7 @@ import { Sequence } from './zone/sequence';
 import fs from 'fs';
 import { escapeHTML } from './domutils';
 import path from 'path';
+import { lanePopupHTML } from './viewcontroller/lane-popup';
 import { pageBlocks, sectionBlocks } from './zone/cc-layout';
 
 // Type alias for the Zone class type
@@ -113,30 +114,8 @@ export function getHTML(zone: ZoneType, zoneindex: number): string {
         <div class="lane-header">
           <div class="action ch enabled seq_toggle_lane_enabled" data-action="${index}:seq_toggle_lane_enabled:${ln}" title="Mute this lane">M</div>
           <div class="action ch solo seq_toggle_lane_solo" data-action="${index}:seq_toggle_lane_solo:${ln}" title="Solo this lane">S</div>
-          <input class="lane-label" type="text" maxlength="5" placeholder="${ln + 1}" title="Name this lane" data-change="${index}:seq_drum_lane_label:${ln}" tabindex="-1"/>
-          <div class="lane-controls-ext">
-            <div class="lane-ctrl-label">Note</div>
-            <div class="val"><input type="number" min="0" max="127" class="lane-note" title="The note this lane plays (0–127)" value="${36 + ln}" data-change="${index}:seq_drumlane_note:${ln}"/></div>
-            <div class="lane-ctrl-label">Ch</div>
-            <div class="val"><input type="number" class="lane-ch" min="1" max="16" title="The lane's channel; empty: the zone's (drum machines with a channel per track)" data-change="${index}:seq_drumlane_channel:${ln}" tabindex="-1"/></div>
-            <div class="lane-ctrl-label">Len</div>
-            <div class="val lane-len-wrap"><input type="number" class="lane-steps" min="1" max="${Sequence.MAX_STEPS_DRUMS}" value="16" title="Steps in this lane" data-change="${index}:seq_drum_lane_steps:${ln}" tabindex="-1"/></div>
-            <div class="lane-toolbar">
-              <span class="action lane-shift-left" data-action="${index}:seq_drumlane_move:${ln}:-1" title="Shift the lane to the left">‹</span>
-              <span class="action lane-shift-right" data-action="${index}:seq_drumlane_move:${ln}:1" title="Shift the lane to the right">›</span>
-              <span class="action lane-euc-btn" data-action="${index}:seq_toggle_lane_euclid:${ln}" title="Euclidean: spread its hits evenly over the lane">E</span>
-              <div class="euc-panel hideonleave">
-                <input class="euc-hits" type="range" min="1" max="32" value="4" data-change="${index}:seq_euclid_lane:${ln}"/>
-                <span class="euc-val">4</span>
-              </div>
-            </div>
-          </div>
-        </div>
-        <div class="lane-expand-toggle" data-action="${index}:seq_toggle_lanes_expand" title="Show or hide the lanes' settings">${
-          ln === 0
-            ? '<span class="lane-expand-chevron"><i class="material-icons">chevron_right</i></span>'
-            : ''
-        }</div>`;
+          <div class="action lane-name" data-action="${index}:seq_lane_open:${ln}" title="This lane's length, shift and Euclidean hits, its name, note and channel"><span>${ln + 1}</span><i class="material-icons">chevron_right</i></div>
+        </div>`;
 
     for (let i = 0; i < Sequence.MAX_STEPS_DRUMS; i++) {
       const stepId = Sequence.getIdForDrumStep(ln, i);
@@ -183,6 +162,7 @@ export function getHTML(zone: ZoneType, zoneindex: number): string {
     channelOptions: channelOptions,
     sequencerGrid: sequencerGrid,
     drumLanes: drumLanes,
+    lanePopup: lanePopupHTML(index),
     seqMaxSteps: Sequence.MAX_STEPS,
     cycleConditions: cycleConditions,
     checkboxIcons: checkboxIcons,

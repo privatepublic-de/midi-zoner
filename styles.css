@@ -226,12 +226,12 @@
 }
 
 /* Folds: every chevron that shows or hides something (Setup, the track view's panel, the
-   drum lanes' settings, pages and sections in the controller editor, Manage MIDI ports)
+   a drum lane's popup, pages and sections in the controller editor, Manage MIDI ports)
    is the same chevron in the same size and tone, and turns to show the new state. Lists
    point right when closed and down when open; panels point the way they will move */
 .setup-toggle .chevron,
 #trackDock .td-collapse .material-icons,
-.lane-expand-chevron .material-icons,
+.drumSequencer .lane-name > .material-icons,
 #ccEditor .cce-fold,
 .card-folds .cf-fold > .material-icons,
 .panel-section > summary::before {
@@ -245,7 +245,7 @@
 .setup-toggle:hover .chevron,
 #trackDock .td-collapse:hover .material-icons,
 .card-folds .cf-fold:hover > .material-icons,
-.drum-step-container:has(.lane-expand-toggle:hover) .lane-expand-chevron .material-icons,
+.drumSequencer .lane-name:is(:hover, .open) > .material-icons,
 #ccEditor .cce-fold:hover,
 .panel-section > summary:hover::before {
   color: var(--text-base-color);
@@ -253,7 +253,7 @@
 @media (prefers-reduced-motion: reduce) {
   .setup-toggle .chevron,
   #trackDock .td-collapse .material-icons,
-  .lane-expand-chevron .material-icons,
+  .drumSequencer .lane-name > .material-icons,
   #ccEditor .cce-fold,
   .card-folds .cf-fold > .material-icons,
   .panel-section > summary::before {
@@ -1384,16 +1384,6 @@ body:not(.minimized) #zones > .zone:not(.disabled, .soloed-out, .addnewzone, .pl
   height: 20px;
   padding: 0 0 0 0;
   min-width: 4em;
-}
-
-.zone input[type='number'].midi-learn-active {
-  background-color: var(--zone-color);
-  color: var(--darker-4);
-  font-weight: bold;
-}
-
-.zone input[type='number'].midi-learn-flash {
-  animation: midiLearnFlash 0.3s ease-out;
 }
 
 .ccpot[data-has-input='1']::after {
@@ -4926,145 +4916,54 @@ body:not(.track-view):not(.minimized) #zones > .zone.fold-seq > .seq.steps-edite
     align-items: center;
     gap: 4px;
     flex-shrink: 0;
-    padding-right: 0;
-    min-height: 20px;
-  }
-  .lane-controls-ext {
-    display: flex;
-    align-items: center;
-    gap: 4px;
-    height: 20px;
-    min-height: 0;
-    max-width: 0;
-    overflow: hidden;
-    opacity: 0;
-    transform: translateX(-10px);
-    transition:
-      max-width 0.22s ease-out,
-      opacity 0.17s ease-out,
-      transform 0.22s ease-out;
-  }
-  &.lanes-expanded .lane-controls-ext {
-    max-width: 300px;
-    height: 20px;
-    min-height: 0;
-    opacity: 1;
-    transform: translateX(0);
-    padding: 0 4px;
-    transition:
-      max-width 0.28s ease-in,
-      opacity 0.22s ease-in 0.06s,
-      transform 0.26s ease-in;
-  }
-  .lane-expand-toggle {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 14px;
     align-self: stretch;
-    flex-shrink: 0;
-    border-left: 1px solid var(--darker-2);
-    color: var(--darker-2);
-    cursor: pointer;
-    margin-right: 4px;
+    min-height: 20px;
+    /* stays while a long lane's steps scroll under it (they follow the playhead): as opaque as
+       the panel it's on */
+    position: sticky;
+    left: 0;
+    z-index: 2;
+    background-color: var(--lane-header-bg);
   }
-  .drum-lane.lane0 .lane-expand-toggle {
-    position: relative;
-    overflow: visible;
+  &.zone {
+    --lane-header-bg: color-mix(in srgb, var(--slate-bg) 55%, color-mix(in srgb, var(--zone-color) 10%, var(--slate-panel)));
   }
-  .lane-expand-chevron {
-    position: absolute;
-    top: 0;
-    width: 10px;
-    height: calc(var(--drum-lanes, 12) * 100%);
+  &.zone:is(.disabled, .soloed-out) {
+    --lane-header-bg: color-mix(in srgb, var(--slate-bg) 55%, var(--zone-surface));
+  }
+  body.track-view &.zone {
+    --lane-header-bg: var(--zone-surface);
+  }
+  /* the lane's name opens its popup (viewcontroller/lane-popup.ts), its chevron as the switches' */
+  .lane-name {
+    box-sizing: border-box;
     display: flex;
     align-items: center;
-    justify-content: center;
-    pointer-events: none;
-    z-index: 1;
-  }
-
-  .drum-step-container:has(.lane-expand-toggle:hover) .lane-expand-toggle {
-    color: var(--text-base-color);
-    border-color: var(--text-base-color);
-  }
-
-  &.lanes-expanded .lane-expand-toggle {
-    opacity: 1;
-    color: var(--darker-2);
-    border: none;
-    border-right: 1px solid var(--darker-1);
-  }
-  &.lanes-expanded .lane-expand-chevron {
-    margin-left: 2px;
-  }
-  &.lanes-expanded .lane-expand-chevron .material-icons {
-    transform: rotate(180deg);
-  }
-
-  .lane-label {
-    width: 36px;
-    height: 18px;
-    line-height: 18px;
-    border: none;
-    color: inherit;
+    justify-content: space-between;
+    width: 62px;
+    height: 20px;
+    margin-right: 8px;
+    padding: 0 1px 0 6px;
+    border-radius: var(--radius);
     font-size: var(--fs-sm);
-    padding: 0 2px;
-    outline: none;
-    font-family: inherit;
+    > span { overflow: hidden; white-space: nowrap; }
+    > .material-icons { flex-shrink: 0; margin: 0; }
+    /* the lane being set and its popup share the amber line, as the selected track and its panel
+       (one popup is open at a time, so it is where you are) */
+    &.open {
+      background-color: var(--slate-line);
+      box-shadow: inset 0 0 0 1px var(--select);
+      color: #fff;
+      font-weight: 600;
+      > .material-icons { transform: rotate(90deg); color: var(--select); }
+      &.over > .material-icons { transform: rotate(-90deg); }
+    }
   }
 
-  .lane-ctrl-label {
-    font-size: var(--fs-sm);
-  }
-  .lane-controls-ext .val input {
-    width: 36px;
-    min-width: 0;
-  }
-  .lane-ch::placeholder { color: var(--slate-dim); opacity: 0.6; }
-
-  .drum-lane.disabled {
+  /* (not the header itself: steps would shine through it) */
+  .drum-lane.disabled > .step,
+  .drum-lane.disabled > .lane-header > * {
     opacity: 0.33;
-  }
-  .lane-toolbar {
-    position: relative;
-    display: flex;
-    align-items: center;
-    gap: 2px;
-    margin-left: 4px;
-    font-size: var(--fs-md);
-    flex-shrink: 0;
-  }
-  .lane-toolbar .action {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 18px;
-    height: 18px;
-    min-width: 18px;
-    padding: 0;
-    font-size: var(--fs-md);
-    cursor: pointer;
-  }
-  .lane-toolbar .action:hover {
-    opacity: 0.8;
-  }
-  .lane-toolbar .action:active {
-    opacity: 1;
-  }
-  .lane-shift-left,
-  .lane-shift-right {
-    font-family: inherit;
-  }
-  .lane-toolbar .lane-euc-btn:hover {
-    opacity: 0.8;
-  }
-  .drum-lane.euc-open .lane-toolbar .lane-euc-btn {
-    color: var(--brighter-2);
-  }
-  .drum-lane.euc-open .lane-controls-ext {
-    overflow: visible;
-    max-width: none;
   }
   .hide-for-drumsequence {
     visibility: hidden;
@@ -5092,22 +4991,17 @@ body:not(.track-view):not(.minimized) #zones > .zone.fold-seq > .seq.steps-edite
   .drum-lane .action {
     display: none;
   }
-  .lane-expand-toggle {
-    display: none;
-  }
   .seq .grid .step {
     margin: 1px 4px 0 0;
   }
-  .lane-label {
-    padding: 0;
-    margin: 0;
+  .drum-lane .lane-name {
+    display: flex;
     height: 10px;
+    padding: 0;
+    > .material-icons { display: none; }
   }
   .lane-header {
     min-height: 10px;
-  }
-  .lane-controls-ext {
-    display: none;
   }
 }
 
@@ -5157,43 +5051,73 @@ body:not(.track-view):not(.minimized) #zones > .zone.fold-seq > .seq.steps-edite
   transition: opacity 0.15s;
 }
 
-body.running .drumSequencer .lane-expand-toggle {
-  pointer-events: none;
+.drumSequencer .drum-lane.soloed-out > .step,
+.drumSequencer .drum-lane.soloed-out > .lane-header > * {
   opacity: 0.2;
 }
 
-.drum-lane.soloed-out {
-  opacity: 0.2;
-}
-
-.euc-panel {
+/* A drum lane's popup (viewcontroller/lane-popup.ts), fixed under its lane, as wide as 16 steps:
+   what the lane is on the device, under the line its pattern */
+.lane-pop {
   display: none;
-  position: absolute;
-  right: 0;
-  top: 0;
-  align-items: center;
-  gap: 6px;
-  padding: 3px 8px;
-  background: var(--slate-raise);
-  border: 1px solid var(--slate-edge);
+  position: fixed;
+  z-index: var(--z-zone-popup);
+  box-sizing: border-box;
+  width: 384px;
+  padding: 10px;
+  background: var(--slate-panel);
+  border: 1px solid var(--select);
   border-radius: var(--radius-lg);
-  z-index: 10;
-  white-space: nowrap;
-}
-.euc-panel::before {
-  content: 'Number of hits';
-}
-.drum-lane.euc-open .euc-panel {
-  display: flex;
-}
-.euc-panel .euc-hits {
-  width: 80px;
-}
-.euc-panel .euc-val {
-  font-size: var(--fs-sm);
-  min-width: 16px;
-  text-align: right;
-  opacity: 0.7;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.55);
+  font-size: 13px;
+  color: var(--text-base-color);
+  &.open { display: block; }
+  .lp-row {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 22px;
+  }
+  .lp-row + .lp-row { margin-top: 8px; }
+  .lp-l { color: var(--slate-dim); }
+  .lp-row > .lp-l:first-child { width: 62px; flex: none; }
+  .lp-l.lp-next { margin-left: 8px; }
+  .lp-row.lp-pattern {
+    box-sizing: content-box;
+    margin: 10px -10px 0;
+    padding: 10px 10px 0;
+    border-top: 1px solid var(--slate-line);
+  }
+  .lp-row input:not([type='range']) {
+    box-sizing: border-box;
+    width: 38px;
+    min-width: 0;
+    height: 22px;
+    margin: 0;
+    font-size: 13px;
+  }
+  .lp-row input.lp-name { width: 58px; padding: 0 6px; text-align: left; }
+  .lp-ch::placeholder { color: var(--slate-dim); opacity: 0.6; }
+  .lp-note-name { width: 26px; }
+  .lp-row input.lp-hits { flex: 1; width: auto; min-width: 0; margin: 0; }
+  .lp-hits-now { width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+  .action {
+    box-sizing: border-box;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    height: 22px;
+    margin: 0;
+    padding: 0 8px;
+    border-radius: var(--radius);
+    font-size: 13px;
+  }
+  .lp-shift { display: inline-flex; }
+  .lp-shift > .action { width: 24px; padding: 0; }
+  .lp-shift > .action:first-child { border-radius: var(--radius) 0 0 var(--radius); }
+  .lp-shift > .action:last-child { margin-left: -1px; border-radius: 0 var(--radius) var(--radius) 0; }
+  .lp-learn { margin-left: auto; }
+  .lp-learn.selected { background-color: var(--on); color: var(--on-text); }
 }
 
 /* =============================================================

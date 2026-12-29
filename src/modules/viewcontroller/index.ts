@@ -24,6 +24,7 @@ import {
 import { closeCCEditor, initCCEditor, isCCEditorOpen, refreshCCEditor } from './cc-editor';
 import { initPianoRoll } from './piano-roll';
 import { initLaneKit, initLaneKitName, laneKitMenu, showLaneKit } from './lane-kit';
+import { closeLanePopup, initLanePopup, syncLanePopup } from './lane-popup';
 import { drumNoteLearned, followersOf, initChords, chordsTick, chordsTransport, chordsPause, chordsPanic, chordsLineLoopChanged, chordsMenu, renderChordBlock, keepChords, alignToLine, updateChordChips, updateLineBar, playChords, refreshChordsSheet } from './chords';
 import { initTrackView, isTrackView, setTrackView, followTrack, updateLoopChips, invalidateTrackView, beginTakeLoops } from './track-view';
 import { takeStore } from '../take-store';
@@ -152,6 +153,8 @@ const VIEW_ONLY_ACTIONS = new Set([
   'zone_fold_thru',
   // (it commits a step of its own where it changes the zone)
   'seq_lane_kit_file',
+  'seq_lane_open',
+  'seq_drumlane_learn',
   'cc_toggle',
   'iorouting_toggle',
   'iorouting_input'
@@ -320,6 +323,7 @@ function initController({
     showPage: showControllerPage
   });
   initStepDeselection();
+  initLanePopup(zones);
   // A knob writing parameter locks: the steps' marks and the step editor follow, once per frame
   let lockRedrawPending = false;
   onLockEdited((_zone, zoneindex) => {
@@ -367,7 +371,7 @@ function initController({
         () => {
           undoHistory.endGesture(JSON.stringify(zones));
         },
-        { once: true }
+        { once: true, capture: true } // the step editor and a lane's popup keep mouseups to themselves
       );
     }
   });
@@ -711,20 +715,17 @@ function selectorMenu(spec: string): string[] {
   return (c?.discreteValues ?? []).map((_, i) => `${zoneindex}:cc_select_value:${ccindex}:${i}`);
 }
 
-/** A note came in while a drum lane's Note field was focused: the lane plays it, on channel `ch` (0–15, null: as set) */
+/** A note came in while a drum lane was learning: the lane plays it, on channel `ch` (0–15, null: as set; one undo step) */
 function laneLearned(zone: ZoneType, note: number, ch: number | null): void {
   const lane = zone.midiLearnDrumLaneIndex;
   zone.midiLearnDrumLaneIndex = null;
   const index = zones.list.indexOf(zone);
   if (lane === null || index < 0) return;
+  undoHistory.beforeAction(JSON.stringify(zones), labelForZone(zone, index, 'Drum Lane Learned'));
   // the zone's own channel stays "the zone's" (an empty field), so it follows the zone
   zone.setLane(lane, ch === null ? { note } : { note, channel: ch === zone.channel ? -1 : ch });
   updateValuesForZone(index);
   triggerSave();
-  // Flash the input to show MIDI learn was successful
-  const input = document.querySelector(`#zone${index} input.midi-learn-active`);
-  input?.classList.add('midi-learn-flash');
-  setTimeout(() => input?.classList.remove('midi-learn-flash'), 300);
 }
 
 function meterOf(arrIndex: number): Meter {
@@ -1203,25 +1204,6 @@ function appendZone(zone: ZoneType, index: number): void {
 
   initLaneKitName(zone);
 
-  // MIDI learn for drum lane note inputs (taken in app.ts, laneLearned())
-  DOM.all(
-    `#zone${index} input[data-change^="${index}:seq_drumlane_note:"]`
-  ).forEach((e) => {
-    e.addEventListener('focus', (ev) => {
-      const laneIndex = parseInt(
-        (ev.target as HTMLInputElement).dataset.change?.split(':')[2] || '-1'
-      );
-      if (laneIndex >= 0) {
-        zone.midiLearnDrumLaneIndex = laneIndex;
-        (ev.target as HTMLInputElement).classList.add('midi-learn-active');
-      }
-    });
-    e.addEventListener('blur', (ev) => {
-      zone.midiLearnDrumLaneIndex = null;
-      (ev.target as HTMLInputElement).classList.remove('midi-learn-active');
-    });
-  });
-
   let isDragSelect = false;
   function updateDragSelectStyle(): void {
     const grid = zone.sequence.isDrumSequence
@@ -1235,6 +1217,11 @@ function appendZone(zone: ZoneType, index: number): void {
   }
   DOM.on(`#zone${index} .step-info`, 'mouseup', (ev) => {
     ev.stopPropagation();
+  });
+  DOM.on(`#zone${index} .lane-pop`, 'mouseup', (ev) => {
+    ev.stopPropagation(); // keeps the step selection
+    // a slider keeps no focus, so Space goes on starting and stopping
+    if ((ev.target as HTMLElement).matches('input[type="range"]')) (ev.target as HTMLElement).blur();
   });
   DOM.on(`#zone${index} .seqtools`, 'mouseup', (ev) => {
     ev.stopPropagation();
@@ -1412,9 +1399,6 @@ function appendZone(zone: ZoneType, index: number): void {
       }
       hideOnLeaveTimeout = setTimeout(() => {
         (this as HTMLElement).style.display = 'none';
-        (this as HTMLElement)
-          .closest('.drum-lane')
-          ?.classList.remove('euc-open');
       }, 667);
     });
     e.addEventListener('mousemove', function () {
@@ -1578,9 +1562,6 @@ function updateValuesForZone(index: number): void {
         (zone.elements.get('.seq_lanes') as HTMLInputElement).value = String(
           sequence.drumLanes
         );
-        (
-          zone.elements.get('.drum-step-container') as HTMLElement
-        )?.style.setProperty('--drum-lanes', String(sequence.drumLanes));
         showLaneKit(zone);
         const drumLaneSoloCount = sequence.getDrumLaneSoloCount();
         for (
@@ -1615,23 +1596,6 @@ function updateValuesForZone(index: number): void {
             `.lane${laneIndex} .seq_toggle_lane_solo`,
             isSoloed
           );
-          const numberElement = zone.elements.get(
-            `input[data-change="${index}:seq_drumlane_note:${laneIndex}"]`
-          ) as HTMLInputElement;
-          numberElement.value = String(lane.note);
-          numberElement.title = `The lane plays ${Note.display(lane.note)}. Click, then hit the pad on the drum machine: its note and channel are taken (a key on your keyboard: the note only)`;
-          const chEl = zone.elements.get(`.lane${laneIndex} .lane-ch`) as HTMLInputElement;
-          chEl.value = lane.channel >= 0 ? String(lane.channel + 1) : '';
-          chEl.placeholder = String(zone.channel + 1);
-          const laneStepsEl = zone.elements.get(
-            `input[data-change="${index}:seq_drum_lane_steps:${laneIndex}"]`
-          ) as HTMLInputElement | null;
-          if (laneStepsEl)
-            laneStepsEl.value = String(lane.length ?? sequence.length);
-          const laneLabelEl = zone.elements.get(
-            `input[data-change="${index}:seq_drum_lane_label:${laneIndex}"]`
-          ) as HTMLInputElement | null;
-          if (laneLabelEl) laneLabelEl.value = (lane as any).label ?? '';
           for (
             let stepIndex = 0;
             stepIndex < Sequence.MAX_STEPS_DRUMS;
@@ -1662,7 +1626,9 @@ function updateValuesForZone(index: number): void {
             }
           }
         }
+        syncLanePopup(zone);
       } else {
+        syncLanePopup(zone);
         DOM.removeClass(
           zone.elements.sequencerGridStepElements!,
           'selected-step',
@@ -2146,6 +2112,7 @@ function initStepDeselection(): void {
       closeCCEditor();
       return;
     }
+    if (closeLanePopup()) return;
     clearSelections(null);
   });
 }
