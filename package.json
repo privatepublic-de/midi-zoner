@@ -1,7 +1,7 @@
 {
   "name": "midi-zoner",
   "version": "2.1.0",
-  "description": "Play multiple MIDI devices, channels and note ranges from one MIDI input source. Includes an arpeggiator with euclidian patterns and CC controllers.",
+  "description": "Play multiple MIDI devices, channels and note ranges from one MIDI input source, with arpeggiators, step sequencers, a looper per zone, zones that play chords, bass and drums to your line, and CC controllers.",
   "main": "dist/main/main.js",
   "scripts": {
     "start": "npm run build:ts && electron .",

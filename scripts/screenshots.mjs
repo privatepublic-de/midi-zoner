@@ -31,7 +31,7 @@ const arg = (name) => {
 };
 const OUT = path.resolve(arg('--out') ?? path.join(ROOT, '..', 'midi-zoner.wiki', 'images', 'scr'));
 // shots taken inside another one
-const PART_OF = { 'param-locks': 'seq-melodic', 'device-presets': 'controller-edit' };
+const PART_OF = { 'param-locks': 'seq-melodic', 'device-presets': 'controller-edit', 'drums-sheet': 'drums-zone' };
 const ONLY = arg('--only')?.split(',').map((n) => PART_OF[n] ?? n);
 const KEEP = process.argv.includes('--keep');
 const NO_ANIM = process.argv.includes('--no-anim');
@@ -594,9 +594,60 @@ const SHOTS = {
     await wait(200);
     await click(fold);
   },
+  // a chords zone's card with its panel open, following live
+  async 'chords-panel'() {
+    const fold = `${zoneSel(1)} .showchords .sw-open`;
+    await tall(async () => {
+      await click(fold);
+      await followLive(async () => {
+        await transport(true);
+        await bars(3);
+        await captureEl('chords-panel', zoneSel(1), 4);
+        await transport(false);
+      });
+      await click(fold);
+    });
+  },
+  // Drums plays drums to the lead for these (undone after): its card, and its kit in the sheet
+  async 'drums-zone'() {
+    const fold = `${zoneSel(3)} .showchords .sw-open`;
+    await tall(async () => {
+      await click(`${zoneSel(3)} .zonemenu`);
+      await wait(300);
+      await click('#contextmenu [data-action="3:zone_chords_play:drums"]');
+      await wait(500);
+      await click(fold);
+      await wait(300);
+      await transport(true);
+      await bars(3);
+      await captureEl('drums-zone', zoneSel(3), 4);
+      await transport(false);
+    });
+    await click(`${zoneSel(3)} .cb-all`);
+    await wait(700);
+    await capture('drums-sheet');
+    await key('Escape');
+    await click(fold);
+    await click('#undoBtn');
+    await wait(400);
+  },
+  // a drum lane's settings under its name
+  async 'lane-popup'() {
+    await tall(async () => {
+      const lane = `${zoneSel(3)} .lane-name`;
+      await pressEl(lane, 1);
+      await wait(300);
+      await capture('lane-popup', await union([`${zoneSel(3)} .seq`, `${zoneSel(3)} .lane-pop`]), 6);
+      await key('Escape');
+    });
+  },
+  // with its menu open (under the chevron)
   async 'add-control'() {
     await tall(async () => {
-      await captureEl('add-control', '#zones .addnewzone', 8);
+      await click('#zones .addnewzone .addzone-more');
+      await wait(300);
+      await capture('add-control', await union([['#zones .addnewzone a.action'], '#contextmenu']), 14);
+      await key('Escape');
     });
   },
   async 'mini-view'() {
@@ -717,14 +768,17 @@ const SHOTS = {
   },
   // Chords and bass follow the lead live: the key heard, the chord in each switch, their lanes
   async 'anim-chords'() {
+    // a low window: the key heard is in the bar at the bottom, over the cards
+    await viewport(W, 480);
     await followLive(async () => {
       await transport(true);
       await bars(1);
-      await record('anim-chords', [zoneSel(0), zoneSel(1)], () => bars(4), { fps: 10 });
+      await record('anim-chords', null, () => bars(4), { fps: 10 });
       await transport(false);
     });
+    await viewport();
   },
-  // A take becomes the loop: another take, Loop n bars hovered (its bars outlined), clicked
+  // A take becomes the loop: another take, Make loop hovered (its bars outlined), clicked
   async 'anim-take-to-loop'() {
     await view('tracks');
     await pickLeadTake();
@@ -794,7 +848,7 @@ async function main() {
     // no toasts in the pictures
     await js(`(() => { const s = document.createElement('style'); s.textContent = '#toast { display: none !important; }'; document.head.appendChild(s); return true; })()`);
 
-    // The lead's newest take becomes its loop (Loop n bars in the track view); its followers make theirs
+    // The lead's newest take becomes its loop (Make loop in the track view); its followers make theirs
     await wait(800);
     await press(...(await js(`(() => { const r = document.querySelector('${zoneSel(0)} .track-lane').getBoundingClientRect(); return [r.x + 40, r.y + 20]; })()`)));
     await wait(300);
