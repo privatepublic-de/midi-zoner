@@ -8913,6 +8913,8 @@ body:not(.track-view):not(.minimized) #zones > .zone {
   &:not(.followed-line):not(.seq-hints) > .seq .seqtools > .seq_drum_tracks > .mode-drums {
     border-radius: 0 var(--radius) var(--radius) 0;
   }
+  /* the inline-flex above would show it again */
+  &:not(.followed-line):not(.seq-hints) > .seq .seqtools > .seq_drum_tracks > .mode-hints { display: none; }
   /* Swing: at the end of the sequencer's toolbar, the first control of the arp's last row */
   .card-swing {
     display: flex;
