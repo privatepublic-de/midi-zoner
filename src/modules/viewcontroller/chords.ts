@@ -1040,7 +1040,7 @@ const PADS: Record<ChordPart, PadSpec[]> = {
   ],
   bass: [
     { name: 'Line', x: 'bass', y: 'sync', left: 'Roots', right: 'Walking', bottom: 'Straight', top: 'Syncopated', title: 'Which notes and when: the roots held to walking with approach notes and skips; straight to syncopated, with anticipations, off-beats and pickups (double-click: middle, straight)' },
-    { name: 'Feel', x: 'length', y: 'vary', left: 'Short', right: 'Long', bottom: 'Tight', top: 'Loose', title: 'How it is played: short to long and held; tight and even to loose, as a player would (double-click: middle)' }
+    { name: 'Feel', x: 'length', y: 'vary', left: 'Short', right: 'Long', bottom: 'Tight', top: 'Loose', title: 'How it is played: short to long and held; tight, evenly loud, to loose, some notes louder and some softer (double-click: middle)' }
   ],
   drums: [
     { name: 'Groove', x: 'busy', y: 'sync', left: 'Sparse', right: 'Busy', bottom: 'Straight', top: 'Syncopated', title: 'How much it plays: the beat alone to busy, with 16ths and ghost notes; straight to syncopated, hits off the beat and pushes into the next 1. The kick follows the bass zone on the same line (double-click: middle, straight)' },
@@ -1061,7 +1061,7 @@ interface SliderSpec {
 
 const MORE: Record<ChordPart, SliderSpec[]> = {
   chords: [
-    { k: 'accents', label: 'Accents', left: 'On-beat', right: 'Off-beat', title: 'Louder on the beat or off it; with Barking up, where the barks fall (middle: the rhythm\'s own strong hits)' },
+    { k: 'accents', label: 'Accents', left: 'On-beat', right: 'Off-beat', title: 'Louder on the bar\'s strong beats (1 and 3 in 4/4) or between the beats; with Feel towards Punchy, where the loud, short hits fall (middle: the rhythm\'s own strong hits)' },
     { k: 'changes', label: 'Chord changes', left: 'Slow', right: 'Fast', title: 'How often the chord changes; towards Slow, live chords also let passing and off-key notes go by' },
     { k: 'unfold', label: 'Build-up', left: 'Together', right: 'Rolled', title: 'Chords rolled, the 7th and 9th coming in later' },
     { k: 'spread', label: 'Spread', left: 'Close', right: 'Wide', title: 'How far apart the chord’s notes are: Close keeps them near each other (as before Spread), towards the middle open voicings, Wide a low note and its fifth or seventh with the rest an octave or more over them, as with two hands; the top stays under the line (double-click: Close)' },
@@ -1070,7 +1070,7 @@ const MORE: Record<ChordPart, SliderSpec[]> = {
     { k: 'vary', label: 'Human', left: 'Exact', right: 'Loose', title: 'Velocities vary a little, as a player\'s would' }
   ],
   bass: [
-    { k: 'accents', label: 'Accents', left: 'On-beat', right: 'Off-beat', title: 'Louder on the beat or off it' },
+    { k: 'accents', label: 'Accents', left: 'On-beat', right: 'Off-beat', title: 'Louder on the bar\'s strong beats (1 and 3 in 4/4) or between the beats' },
     { k: 'harmony', label: 'Harmony', left: 'Classic', right: 'Modal', title: 'Only when no chords zone follows the same line (that one chooses the chords)' },
     { k: 'changes', label: 'Chord changes', left: 'Slow', right: 'Fast', title: 'How often the chord changes (when no chords zone follows the same line)' }
   ],
@@ -1086,7 +1086,7 @@ const LICKS_SLIDER: SliderSpec = {
   label: 'Repeat',
   left: 'Never',
   right: 'Often',
-  title: 'Answers the zone it follows: a phrase you end with a rest is answered in the rest, the same place in the bar a bar later (it stops when you play again). A bass takes a few of its notes, moved with the chords, into the gaps of its own line, and from about a third up doubles a riff you play again; chords answer with the phrase’s rhythm as chord hits, with a little triplet feel, and from about a third up strike along with a rhythm you play again. Live only: a chord loop has chords only (double-click: never)'
+  title: 'Answers the zone it follows: a phrase you end with a rest is answered in the rest, the same place in the bar a bar later (it stops when you play again). A bass takes a few of its notes, moved with the chords, into the gaps of its own line, and from about a third up doubles a riff you play again; chords answer with the phrase’s rhythm as chord hits, on 16ths or triplets, and from about a third up strike along with a rhythm you play again. Live only: a chord loop has chords only (double-click: never)'
 };
 
 const MIDDLE: Partial<Record<keyof ChordSettings, number>> = { busy: 0.5, fills: 0, licks: 0, length: 0.5, accents: 0.5, tensions: 0.5, register: 0, spread: 0, harmony: 0.3, colour: 0.4, bass: 0.5, vary: 0, changes: 0.5, unfold: 0, sync: 0, bark: 0 };
