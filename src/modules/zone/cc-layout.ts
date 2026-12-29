@@ -183,6 +183,22 @@ export function moveUnit(controllers: CCController[], ix: number): [number, numb
 }
 
 /**
+ * Where a section or page lands when moved `steps` places up (negative) or down with its
+ * controllers: in front of another header (a page: of another page) or at the end, as far as it goes.
+ */
+export function stepIndex(controllers: CCController[], ix: number, steps: number): number {
+  const page = isPage(controllers[ix]);
+  const [start, end] = moveUnit(controllers, ix);
+  const places: number[] = [];
+  for (let i = 0; i <= controllers.length; i++) {
+    const c = controllers[i];
+    if (!c || isPage(c) || (!page && isSection(c))) places.push(i);
+  }
+  const ahead = steps < 0 ? places.filter((i) => i < start).reverse() : places.filter((i) => i > end);
+  return ahead.length ? ahead[Math.min(Math.abs(steps), ahead.length) - 1] : start;
+}
+
+/**
  * Where a dragged entry lands when dropped before/after row `row`: controllers anywhere,
  * sections and pages only at section / page boundaries, so they never split another one.
  */

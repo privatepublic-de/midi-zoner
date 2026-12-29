@@ -12,7 +12,7 @@ import {
 import { askDevicePresetMeta } from '../device-preset-dialog';
 import { openDevicePresetManager } from '../device-preset-manager';
 import { openCCEditor } from '../cc-editor';
-import { isPage, isSection, newPage, newSection, pageNumberOf } from '../../zone/cc-layout';
+import { isPage, isSection, moveUnit, newPage, newSection, pageNumberOf, stepIndex } from '../../zone/cc-layout';
 
 export function createCCActions(
   ctx: ActionContext,
@@ -94,6 +94,17 @@ export function createCCActions(
     c.valueNames = names;
     // The entry closest to what was sent so far
     c.val = values.reduce((a, b) => (Math.abs(b - sentNow) < Math.abs(a - sentNow) ? b : a));
+  };
+
+  /** Moves [from, from + count) in front of the entry at insertAt; the first one moved is selected */
+  const moveRange = (from: number, count: number, insertAt: number): void => {
+    if (insertAt >= from && insertAt <= from + count) return; // inside itself: stays
+    const moved = zone.cc_controllers.splice(from, count);
+    if (insertAt > from) insertAt -= count;
+    zone.cc_controllers.splice(insertAt, 0, ...moved);
+    zone.selectedCCIndex = insertAt;
+    renderControllersForZone(zone, zoneindex);
+    triggerSave();
   };
 
   const actions: ActionMap = {
@@ -578,19 +589,20 @@ export function createCCActions(
       // A section / page with its controllers, or one controller: [from, from + count) to insertAt
       const from = parseInt(actionParam1);
       const count = parseInt(actionParam2);
-      let insertAt = parseInt(ctx.actionParam3 ?? '');
+      const insertAt = parseInt(ctx.actionParam3 ?? '');
       if (isNaN(from) || isNaN(count) || isNaN(insertAt) || count < 1) return;
-      if (insertAt >= from && insertAt <= from + count) return; // inside itself: stays
-      const moved = zone.cc_controllers.splice(from, count);
-      if (insertAt > from) insertAt -= count;
-      zone.cc_controllers.splice(insertAt, 0, ...moved);
-      zone.selectedCCIndex = insertAt;
-      renderControllersForZone(zone, zoneindex);
-      triggerSave();
+      moveRange(from, count, insertAt);
     },
     _cc_move: (direction?: number) => {
       const dir = direction !== undefined ? direction : parseInt(actionParam1);
       const pos = zone.selectedCCIndex;
+      const entry = zone.cc_controllers[pos];
+      if (entry && (isPage(entry) || isSection(entry))) {
+        // with its controllers, past the next section or page, as when dragged
+        const [start, end] = moveUnit(zone.cc_controllers, pos);
+        moveRange(start, end - start, stepIndex(zone.cc_controllers, pos, dir * (ev.shiftKey ? 4 : 1)));
+        return;
+      }
       let targetPos = pos;
       if (dir < 0) {
         if (pos > 0) {

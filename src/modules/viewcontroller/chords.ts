@@ -1091,6 +1091,11 @@ const LICKS_SLIDER: SliderSpec = {
 
 const MIDDLE: Partial<Record<keyof ChordSettings, number>> = { busy: 0.5, fills: 0, licks: 0, length: 0.5, accents: 0.5, tensions: 0.5, register: 0, spread: 0, harmony: 0.3, colour: 0.4, bass: 0.5, vary: 0, changes: 0.5, unfold: 0, sync: 0, bark: 0 };
 
+/** Where a double-click puts a setting of this zone: drums have their middle between Soft and Punchy */
+function middleOf(zone: Zone, k: keyof ChordSettings): number {
+  return k === 'bark' && zone.chords?.part === 'drums' ? DRUMS_FEEL : (MIDDLE[k] ?? 0.5);
+}
+
 /** The zone's block and, while the Chords sheet shows the zone, the sheet's */
 function blocksOf(zone: Zone): HTMLElement[] {
   const own = zone.elements?.zoneElement?.querySelector<HTMLElement>('.chords-block');
@@ -1700,7 +1705,7 @@ function initBlockEvents(): void {
     if (!zone?.chords) return;
     if (pad) {
       const spec = PADS[zone.chords.part][parseInt(pad.dataset.pad!)];
-      setSettings(zone, { [spec.x]: MIDDLE[spec.x] ?? 0.5, [spec.y]: MIDDLE[spec.y] ?? 0.5 } as Partial<ChordSettings>);
+      setSettings(zone, { [spec.x]: middleOf(zone, spec.x), [spec.y]: middleOf(zone, spec.y) } as Partial<ChordSettings>);
     } else if (t.matches('.chords-block input[data-swing]')) {
       const zs = hooks.zones();
       hooks.commit([zs.indexOf(zone)], 'Swing', () => {
@@ -1709,7 +1714,7 @@ function initBlockEvents(): void {
       });
     } else if (t.matches('.chords-block .cb-more input[type=range][data-k]')) {
       const k = (t as HTMLInputElement).dataset.k as keyof ChordSettings;
-      setSettings(zone, { [k]: MIDDLE[k] ?? 0.5 } as Partial<ChordSettings>);
+      setSettings(zone, { [k]: middleOf(zone, k) } as Partial<ChordSettings>);
     }
   });
   // the bottom bar: Clear, Finish / Open end / Play on for all of a line's chords, bass and drums zones
