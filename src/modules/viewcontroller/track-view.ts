@@ -1324,9 +1324,11 @@ function drawLane(
       ahead(-1, seq.currentStepNumber, (s, st, plays) => {
         if (st === 0) {
           // where each repeat begins (tagged when a loop plays too, so the two read apart)
-          g.globalAlpha = silent ? 0.2 : 0.45;
-          g.fillStyle = colour;
+          // (the tracks: neutral, the zone colour is for the notes)
+          g.globalAlpha = (silent ? 0.2 : 0.45) * (mini ? 1 : 0.5);
+          g.fillStyle = mini ? colour : '#ffffff';
           g.fillRect(Math.round(x(s)), songY, 1, h);
+          g.fillStyle = colour;
           if (!mini && loopTake && s >= songHead - 0.5 && !lineTags.some((t) => t.row === 1)) {
             lineTags.push({ x: Math.round(x(s)), text: 'Seq', row: 1 });
           }

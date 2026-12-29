@@ -9034,6 +9034,7 @@ body.track-view:not(.minimized) #zones > .zone {
      (Dec 29, the user's ask) */
   --sw-off-line: color-mix(in srgb, var(--text-base-color) 24%, transparent);
   --sw-off-fill: rgba(0, 0, 0, 0.18);
+  --sw-on-line: #59636f;
   /* the columns, as wide on every track (Loop takes what Dub leaves of its 107px) */
   > .channels > .ch:is(.showseq, .showchords) { --sw-w: 88px; }
   > .channels > .ch.showarp { --sw-w: 55px; }
@@ -9079,8 +9080,8 @@ body.track-view:not(.minimized) #zones > .zone {
   & > .channels > .loopgroup > .ch.showloopsw.loop-on,
   &.chords-on.chords-zone > .channels > .ch.showchords {
     color: var(--text-base-color);
-    background: color-mix(in srgb, var(--zone-color) 14%, transparent);
-    border-color: color-mix(in srgb, var(--zone-color) 55%, var(--slate-line));
+    background: rgba(255, 255, 255, 0.07);
+    border-color: var(--sw-on-line);
     &::before { background: var(--live); box-shadow: 0 0 6px var(--live); }
   }
   /* a muted zone or a finished line: the light dims, as in the cards */
@@ -9089,7 +9090,7 @@ body.track-view:not(.minimized) #zones > .zone {
   &.disabled > .channels > .loopgroup > .ch.showloopsw.loop-on,
   &.disabled.chords-on.chords-zone > .channels > .ch.showchords,
   &.chords-on.chords-finished.chords-zone > .channels > .ch.showchords {
-    background: color-mix(in srgb, var(--zone-color) 6%, transparent);
+    background: rgba(255, 255, 255, 0.03);
     &::before { background: color-mix(in srgb, var(--live) 40%, #3b4047); box-shadow: none; }
   }
 }
@@ -9097,4 +9098,40 @@ body.track-view:not(.minimized) #zones > .zone {
 /* a drums zone's mini lane: a row per sound, named on its left (track-view.ts drawKitNames()) */
 .zone.chords-drums .mini-lane {
   height: 60px;
+}
+
+/* Tracks: the zone colour is for a zone's name and its notes only, so the eye finds the selected
+   track (Dec 29, the user's pick from mocks: cards, names, switches and repeat lines in five colours
+   left nothing to focus on). The selected one keeps its band and its solid name, as the panel below */
+body.track-view:not(.minimized) #zones#zones > .zone:not(.addnewzone, .placeholder) {
+  &:not(.track-selected) {
+    background: var(--slate-panel);
+    > .channels > .zone-label {
+      background-color: color-mix(in srgb, var(--zone-color) 14%, var(--slate-panel));
+      color: var(--zone-color);
+      &::placeholder { color: color-mix(in srgb, var(--zone-color) 75%, transparent); }
+    }
+  }
+  /* silent (muted, or by another zone's solo): only an outline, the name grey */
+  &:is(.disabled, .soloed-out) > .channels > .zone-label {
+    background-color: transparent;
+    color: var(--slate-dim);
+    &::placeholder { color: color-mix(in srgb, var(--slate-dim) 75%, transparent); }
+  }
+  /* switches that are on: a neutral frame, the light says it */
+  &.show-seq > .channels > .ch.showseq:not(.pending):hover,
+  & > .channels > .ch.showarp.selected:not(.pending):hover,
+  &.chords-on > .channels > .ch.showchords:not(.pending):hover {
+    border-color: var(--slate-dim);
+  }
+}
+body.track-view:not(.minimized) #zones#zones#zones > .zone > .channels > .loopgroup {
+  &:has(> .showloopsw:is(.loop-on:not([data-flip='off']), [data-flip='on'])):not(:has(> .showloopsw:is(.loop-wait, .loop-rec, .loop-closing))) {
+    --loop-line: var(--sw-on-line);
+    &:hover { --loop-line: var(--slate-dim); }
+  }
+  /* no loop: a quiet ring, red when pointed at (a press records) */
+  > .ch.showloopsw.loop-none:not(.loop-never, :hover)::before {
+    box-shadow: inset 0 0 0 1.5px #7a5558;
+  }
 }
